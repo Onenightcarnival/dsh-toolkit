@@ -82,10 +82,11 @@ Packages use the `@onenightcarnival/` scope from 0.5.0. Migration order: remove 
 | `packages/toolkit` | Module configuration, host and UI mounting, typert registration |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 extension |
 | `benchmark` | Playwright comparison benchmark |
+| `featured.json` | Catalog of the DeepSeek Harness desktop featured page: package name, release file stem, Chinese and English title and description per package; read from the release tag |
 | `docs/browser.md` | Browser installation, capabilities, troubleshooting and security boundaries |
 | `scripts/build-plugin.mjs` | Shared esbuild configuration for host and client bundles |
 | `scripts/version.mjs` | Package, extension manifest and OTel version synchronization |
-| `scripts/package.mjs` | Release artifacts and checksums |
+| `scripts/package.mjs` | Release artifacts and checksums; fails when `featured.json` does not list exactly the packed plugins and the extension zip |
 | `scripts/check-runtime.mjs` | Runtime version validation |
 | `scripts/smoke-runtime.mjs` | Real host validation in an isolated data directory |
 

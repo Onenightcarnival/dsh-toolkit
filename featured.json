@@ -1,0 +1,148 @@
+{
+  "packages": [
+    {
+      "id": "toolkit",
+      "kind": "bundle",
+      "name": "@onenightcarnival/dsh-toolkit",
+      "asset": "onenightcarnival-dsh-toolkit",
+      "ext": "tgz",
+      "title": { "zh": "全家桶 dsh-toolkit", "en": "dsh-toolkit bundle" },
+      "description": {
+        "zh": "全部子包合一的集成包：数据库、S3 存储、HTTP 请求、可观测、浏览器桥、AI 订阅、配置中心、记忆、API 网关与 HTML 编辑。",
+        "en": "All plugins in one package: databases, S3 storage, HTTP client, observability, browser bridge, AI subscriptions, configuration center, memory, API gateway and HTML editor."
+      }
+    },
+    {
+      "id": "rdb",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-rdb",
+      "asset": "onenightcarnival-dsh-rdb",
+      "ext": "tgz",
+      "title": { "zh": "数据库", "en": "Database" },
+      "description": {
+        "zh": "关系数据库工作台：SQLite / PostgreSQL / MySQL / GaussDB，数据表格、结构浏览与 SQL 编辑器，db_* 工具。",
+        "en": "Relational database workbench: SQLite / PostgreSQL / MySQL / GaussDB, data grid, structure browser, SQL editor and db_* tools."
+      }
+    },
+    {
+      "id": "s3",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-s3",
+      "asset": "onenightcarnival-dsh-s3",
+      "ext": "tgz",
+      "title": { "zh": "S3 存储", "en": "S3 storage" },
+      "description": {
+        "zh": "S3 兼容对象存储浏览器：MinIO / OSS / COS / R2，s3_* 工具。",
+        "en": "S3-compatible object storage browser: MinIO / OSS / COS / R2 and s3_* tools."
+      }
+    },
+    {
+      "id": "http",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-http",
+      "asset": "onenightcarnival-dsh-http",
+      "ext": "tgz",
+      "title": { "zh": "HTTP 请求", "en": "HTTP client" },
+      "description": {
+        "zh": "HTTP API 请求工具：宿主保管凭证的 API 目标、请求构造器、响应查看器与共享历史，http_* 工具。",
+        "en": "HTTP API client: API targets with host-side credentials, request builder, response viewer, shared history and http_* tools."
+      }
+    },
+    {
+      "id": "otel",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-otel",
+      "asset": "onenightcarnival-dsh-otel",
+      "ext": "tgz",
+      "title": { "zh": "可观测", "en": "Observability" },
+      "description": {
+        "zh": "OpenTelemetry GenAI 导出到 Langfuse 等 OTLP 后端。",
+        "en": "OpenTelemetry GenAI export to Langfuse and other OTLP backends."
+      }
+    },
+    {
+      "id": "browser",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-bridge-browser",
+      "asset": "onenightcarnival-dsh-bridge-browser",
+      "ext": "tgz",
+      "title": { "zh": "浏览器桥", "en": "Browser bridge" },
+      "description": {
+        "zh": "通过 Chrome / Firefox 扩展驱动用户标签页的 browser_* 工具。",
+        "en": "browser_* tools driving the user's tabs through the Chrome / Firefox extension."
+      }
+    },
+    {
+      "id": "subscriptions",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-subscriptions",
+      "asset": "onenightcarnival-dsh-subscriptions",
+      "ext": "tgz",
+      "title": { "zh": "AI 订阅", "en": "AI subscriptions" },
+      "description": {
+        "zh": "ChatGPT 订阅模型。",
+        "en": "ChatGPT subscription models."
+      }
+    },
+    {
+      "id": "config-center",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-config-center",
+      "asset": "onenightcarnival-dsh-config-center",
+      "ext": "tgz",
+      "title": { "zh": "配置中心插件", "en": "Configuration center plugin" },
+      "description": {
+        "zh": "MCP 与技能管理、专属 uv / Python 环境、内置插件常用设置。",
+        "en": "MCP and skill management, dedicated uv / Python environment, common settings of built-in plugins."
+      }
+    },
+    {
+      "id": "memory",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-memory",
+      "asset": "onenightcarnival-dsh-memory",
+      "ext": "tgz",
+      "title": { "zh": "记忆", "en": "Memory" },
+      "description": {
+        "zh": "分层职业记忆：简历、经验、人工更正与版本历史，memory_* 工具。",
+        "en": "Layered career memory: resume, lessons, human corrections, version history and memory_* tools."
+      }
+    },
+    {
+      "id": "gateway",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-gateway",
+      "asset": "onenightcarnival-dsh-gateway",
+      "ext": "tgz",
+      "title": { "zh": "API 网关", "en": "API gateway" },
+      "description": {
+        "zh": "以 OpenAI Chat / Responses 与 Anthropic Messages 协议对外提供已配置的模型，含 API 密钥与用量统计。",
+        "en": "Serves the configured models over the OpenAI Chat / Responses and Anthropic Messages protocols, with API keys and usage statistics."
+      }
+    },
+    {
+      "id": "html",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-html",
+      "asset": "onenightcarnival-dsh-html",
+      "ext": "tgz",
+      "title": { "zh": "HTML 编辑", "en": "HTML editor" },
+      "description": {
+        "zh": "HTML 预览：选取元素引用到对话输入框、就地修改文字，附原型、幻灯片与报告技能。",
+        "en": "HTML preview that quotes picked elements into the chat input and edits text in place, with prototype, slide deck and report skills."
+      }
+    },
+    {
+      "id": "extension",
+      "kind": "file",
+      "name": "dsh-browser-extension",
+      "asset": "dsh-browser-extension-chrome",
+      "ext": "zip",
+      "title": { "zh": "浏览器扩展", "en": "Browser extension" },
+      "description": {
+        "zh": "与浏览器桥配对的 Chrome 扩展，解压到固定目录后以开发者模式加载。",
+        "en": "Chrome extension paired with the browser bridge; extract to a permanent directory and load unpacked."
+      }
+    }
+  ]
+}

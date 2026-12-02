@@ -5,6 +5,8 @@
  *   onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,subscriptions,config-center,memory,gateway,html,toolkit}-<v>.tgz
  *   dsh-browser-extension-chrome-<v>.zip (extension entries at archive root)
  *   SHA256SUMS.txt
+ * Check: featured.json lists every plugin package and the extension zip, and
+ * nothing else; the desktop featured page reads it from the release tag.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -16,6 +18,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGINS = ['packages/rdb', 'packages/s3', 'packages/http', 'packages/otel', 'packages/browser-bridge', 'packages/subscriptions', 'packages/config-center', 'packages/memory', 'packages/gateway', 'packages/html', 'packages/toolkit']
 const EXTENSION_DIR = join(ROOT, 'extensions', 'dsh-browser')
 const OUT_DIR = join(ROOT, 'dist')
+const CATALOG = join(ROOT, 'featured.json')
 const shell = process.platform === 'win32'
 
 const args = new Set(process.argv.slice(2))
@@ -39,6 +42,29 @@ function zipDirectory(dir, target) {
     return
   }
   run('zip', ['-qr', target, '.'], dir)
+}
+
+const catalog = JSON.parse(readFileSync(CATALOG, 'utf8')).packages
+
+/** Exit when featured.json does not name exactly the packed plugins and the extension zip. */
+function checkCatalog(artifacts) {
+  const problems = []
+  const plugins = PLUGINS.map(dir => JSON.parse(readFileSync(join(ROOT, dir, 'package.json'), 'utf8')).name)
+  const listed = catalog.filter(entry => entry.kind !== 'file').map(entry => entry.name)
+  for (const name of plugins) if (!listed.includes(name)) problems.push(`${name} is not in featured.json`)
+  for (const name of listed) if (!plugins.includes(name)) problems.push(`featured.json lists ${name}, which is not packed`)
+  const matched = new Set()
+  for (const entry of catalog) {
+    const file = artifacts.find(name => name.startsWith(`${entry.asset}-`) && name.endsWith(`.${entry.ext}`)
+      && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(name.slice(entry.asset.length + 1, -entry.ext.length - 1)))
+    if (file === undefined) problems.push(`featured.json entry ${entry.id} has no artifact ${entry.asset}-<version>.${entry.ext}`)
+    else matched.add(file)
+  }
+  for (const name of artifacts) if (!matched.has(name)) problems.push(`${name} has no featured.json entry`)
+  if (problems.length > 0) {
+    console.error(problems.join('\n'))
+    process.exit(1)
+  }
 }
 
 if (args.has('--build')) run('pnpm', ['run', 'build'], ROOT)
@@ -66,6 +92,7 @@ const zipName = `dsh-browser-extension-chrome-${extensionVersion}.zip`
 zipDirectory(join(EXTENSION_DIR, 'dist'), join(OUT_DIR, zipName))
 
 const names = readdirSync(OUT_DIR).filter(name => name.endsWith('.tgz') || name.endsWith('.zip')).sort()
+checkCatalog(names)
 writeFileSync(join(OUT_DIR, 'SHA256SUMS.txt'), names.map(name => `${sha256(join(OUT_DIR, name))}  ${name}`).join('\n') + '\n')
 
 for (const name of [...names, 'SHA256SUMS.txt']) {

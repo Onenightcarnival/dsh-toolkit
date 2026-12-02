@@ -82,10 +82,11 @@ dsh web
 | `packages/toolkit` | 模块配置、宿主挂载、界面挂载与 typert 注册 |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 扩展 |
 | `benchmark` | 浏览器操作的 Playwright 对照评测 |
+| `featured.json` | DeepSeek Harness 桌面端精选页的插件目录：每个包的包名、发布文件名前缀与中英文标题、说明；桌面端按 Release 标签读取 |
 | `docs/browser.zh.md` | 浏览器安装、能力、故障排查与安全边界 |
 | `scripts/build-plugin.mjs` | 共享 esbuild 构建：宿主与客户端产物 |
 | `scripts/version.mjs` | 包、扩展 manifest 与 OTel 版本同步 |
-| `scripts/package.mjs` | 发布产物与校验和 |
+| `scripts/package.mjs` | 发布产物与校验和；`featured.json` 与打包的插件及扩展 zip 不一一对应时失败 |
 | `scripts/check-runtime.mjs` | 运行时版本校验 |
 | `scripts/smoke-runtime.mjs` | 隔离数据目录中的真实宿主验证 |
 
