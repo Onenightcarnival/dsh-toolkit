@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-html",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "description": "HTML design for DeepSeek Harness (dsh): an HTML preview in the right sidebar that quotes a picked element into the chat input and edits text in place, with skills for prototypes, slide decks and reports.",
   "author": "onenightcarnival",
   "license": "MIT",
