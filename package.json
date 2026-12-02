@@ -1,7 +1,7 @@
 {
   "name": "dsh-toolkit",
   "version": "0.9.11",
-  "description": "Plugins for DeepSeek Harness (dsh) by Onenightcarnival: relational databases, S3 storage, HTTP API client, OpenTelemetry export, browser control, configuration center (MCP servers, built-in plugin settings), career memory, local OpenAI / Anthropic API gateway; one workspace, one version, one release; ChatGPT subscription models",
+  "description": "Plugins for DeepSeek Harness (dsh) by Onenightcarnival: relational databases, S3 storage, HTTP API client, OpenTelemetry export, browser control, configuration center (MCP servers, built-in plugin settings), career memory, local OpenAI / Anthropic API gateway, HTML preview with element quoting and text editing; one workspace, one version, one release; ChatGPT subscription models",
   "author": "onenightcarnival",
   "license": "MIT",
   "private": true,

@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh.md)
 
-Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): databases, object storage, HTTP APIs, observability, browser control, AI subscriptions and a configuration center. All packages share a version and release workflow.
+Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): databases, object storage, HTTP APIs, observability, browser control, AI subscriptions, a configuration center and HTML design. All packages share a version and release workflow.
 
 | Package | What it adds | Where it appears |
 |---|---|---|
@@ -15,7 +15,8 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | [`@onenightcarnival/dsh-config-center`](packages/config-center/README.md) | MCP and skill management, dedicated uv / Python environment, common settings of built-in plugins | Sidebar → MCP / Skills; Settings → Environment dependencies / Plugins → Common settings |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.md) | Layered career records, lessons, human corrections, version history and `memory_*` tools | Sidebar "Memory" |
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.md) | Local API gateway: OpenAI Chat Completions / Responses and Anthropic Messages endpoints over the configured models, API keys, usage accounting | Sidebar "API gateway" |
-| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all nine plugins | Each module's entry point |
+| [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input and edits text in place; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
+| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all ten plugins | Each module's entry point |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.md) | Chrome / Firefox MV3 extension paired with the bridge | Browser side panel |
 
 ## Runtime compatibility
@@ -42,8 +43,8 @@ Every [release](https://github.com/Onenightcarnival/dsh-toolkit/releases) carrie
 
 | File | Purpose |
 |---|---|
-| `onenightcarnival-dsh-toolkit-<version>.tgz` | All nine plugins in one install |
-| `onenightcarnival-dsh-rdb-<version>.tgz` and the other eight | One plugin on its own |
+| `onenightcarnival-dsh-toolkit-<version>.tgz` | All ten plugins in one install |
+| `onenightcarnival-dsh-rdb-<version>.tgz` and the other nine | One plugin on its own |
 | `dsh-browser-extension-chrome-<version>.zip` | Chrome extension, loaded unpacked |
 | `SHA256SUMS.txt` | Checksums |
 
@@ -77,7 +78,7 @@ Packages use the `@onenightcarnival/` scope from 0.5.0. Migration order: remove 
 
 | Path | Responsibility |
 |---|---|
-| `packages/{rdb,s3,http,otel,browser-bridge,subscriptions,config-center,memory,gateway}` | Nine standalone plugins |
+| `packages/{rdb,s3,http,otel,browser-bridge,subscriptions,config-center,memory,gateway,html}` | Ten standalone plugins |
 | `packages/toolkit` | Module configuration, host and UI mounting, typert registration |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 extension |
 | `benchmark` | Playwright comparison benchmark |
@@ -100,7 +101,7 @@ pnpm run test
 pnpm run lint         # rule check, format rules included
 pnpm run format       # rewrite to the format rules
 pnpm run format:check # format check without rewriting
-pnpm run package      # dist/: ten tarballs, the extension zip, SHA256SUMS.txt
+pnpm run package      # dist/: eleven tarballs, the extension zip, SHA256SUMS.txt
 
 pnpm --filter @onenightcarnival/dsh-rdb run build      # one package
 pnpm --filter dsh-browser-extension run build:firefox
@@ -125,8 +126,9 @@ The tool is oxlint; the rule set comes from [`.oxlintrc.json` of deepseek-ai/dee
 | Item | Contract |
 |---|---|
 | Host dependencies | dsh provides `@deepseek-ai/*`; package build configurations select other dependencies for inlining |
-| Inlined client library | `@deepseek-ai/dsh-util-crypto` compiles into client bundles; each importing package lists it in devDependencies |
-| Integrated package | Bundles the nine packages' sources directly; typechecking covers the same sources |
+| Inlined client libraries | `@deepseek-ai/dsh-util-crypto` and `@deepseek-ai/dsh-util-workspace-path` compile into client bundles; each importing package lists them in devDependencies |
+| Bundled skill files | `markdownText` in `scripts/build-plugin.mjs` loads `.md` imports of a host build as text |
+| Integrated package | Bundles the ten packages' sources directly; typechecking covers the same sources |
 | Typecheck scope | Each package's `typecheck` covers its TypeScript sources and TypeScript tests; browser-bridge tests use `tests/tsconfig.json` |
 | Indexed access | Each package's `tsconfig.json` enables `noUncheckedIndexedAccess`; index and index-signature reads include `undefined` |
 | Runtime versions | Pinned through `pnpm-workspace.yaml` overrides |
@@ -159,4 +161,4 @@ Workflow: [release.yml](.github/workflows/release.yml). Artifact versions follow
 
 ## License
 
-MIT. `THIRD_PARTY_LICENSES.txt` in each artifact is generated by the build from the bundled modules and lists the licenses of the third-party packages it contains. Notices for source derived from other projects: [subscription backend](packages/subscriptions/SOURCE_NOTICES.txt), [browser bridge](packages/browser-bridge/SOURCE_NOTICES.txt), [browser extension](extensions/dsh-browser/SOURCE_NOTICES.txt); they are also written into `THIRD_PARTY_LICENSES.txt` of the matching artifacts.
+MIT. `THIRD_PARTY_LICENSES.txt` in each artifact is generated by the build from the bundled modules and lists the licenses of the third-party packages it contains. Notices for source derived from other projects: [subscription backend](packages/subscriptions/SOURCE_NOTICES.txt), [browser bridge](packages/browser-bridge/SOURCE_NOTICES.txt), [browser extension](extensions/dsh-browser/SOURCE_NOTICES.txt), [HTML preview](packages/html/SOURCE_NOTICES.txt); they are also written into `THIRD_PARTY_LICENSES.txt` of the matching artifacts.

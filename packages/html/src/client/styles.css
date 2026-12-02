@@ -1,0 +1,116 @@
+.dsh-html-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+}
+
+.dsh-html-viewer {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.dsh-html-bar {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  justify-content: flex-end;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-html-viewer > .dsh-html-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.dsh-html-frame {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 240px;
+  border: none;
+  background: var(--dsw-alias-bg-base);
+}
+
+.dsh-html-status {
+  margin: 0;
+  padding: 10px;
+  color: var(--dsw-alias-label-secondary);
+  white-space: normal;
+}
+
+.dsh-html-hint,
+.dsh-html-notice {
+  position: absolute;
+  left: 50%;
+  z-index: 1;
+  max-width: calc(100% - 24px);
+  padding: 4px 10px;
+  overflow: hidden;
+  font-family: var(--dsw-font-family, system-ui, sans-serif);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  border-radius: var(--dsw-radius-sm, 6px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.dsh-html-hint {
+  top: 8px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 12%);
+}
+
+.dsh-html-notice {
+  bottom: 10px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base));
+  box-shadow: 0 1px 6px rgb(0 0 0 / 16%);
+}
+
+.dsh-html-notice[data-tone='error'] {
+  color: var(--dsw-alias-status-danger, #dc2626);
+}
+
+.dsh-html-tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  color: var(--dsw-alias-label-secondary);
+  line-height: 1;
+  background: transparent;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+.dsh-html-tool svg {
+  width: 15px;
+  height: 15px;
+}
+
+.dsh-html-tool[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@media (hover: hover) {
+  .dsh-html-tool:hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}

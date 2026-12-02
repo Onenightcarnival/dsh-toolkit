@@ -1,0 +1,4 @@
+# Web profile row: host half (exports ".") serves /api/dsh-html and the html-* skills; client half (exports "./client") registers the HTML preview.
+- insert:
+    - id: html
+      name: '@onenightcarnival/dsh-html'

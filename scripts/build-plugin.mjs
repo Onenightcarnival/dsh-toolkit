@@ -14,7 +14,7 @@ import { bundledFiles, writeThirdPartyNotices } from './third-party-notices.mjs'
 const HOST_EXTERNAL = ['@deepseek-ai/*', 'bufferutil', 'utf-8-validate']
 const CLIENT_EXTERNAL = ['react', 'react-dom', 'react/jsx-runtime', 'react-dom/client', '@deepseek-ai/*']
 /** DSH libraries outside the web module loader; each importing package lists them in devDependencies. */
-const CLIENT_INLINED = ['@deepseek-ai/dsh-util-crypto']
+const CLIENT_INLINED = ['@deepseek-ai/dsh-util-crypto', '@deepseek-ai/dsh-util-workspace-path']
 
 /** Modules bundled so far, per package directory; the input of the package's third-party notices. */
 const bundled = new Map()
@@ -41,6 +41,14 @@ const inlineClientLibraries = {
       if (!CLIENT_INLINED.includes(args.path)) return undefined
       return { path: createRequire(join(args.resolveDir, 'package.json')).resolve(args.path) }
     })
+  },
+}
+
+/** Host plugin: `.md` imports become their text, for skills bundled into the host half. */
+export const markdownText = {
+  name: 'markdown-text',
+  setup(build) {
+    build.onLoad({ filter: /\.md$/ }, args => ({ contents: readFileSync(args.path, 'utf8'), loader: 'text' }))
   },
 }
 

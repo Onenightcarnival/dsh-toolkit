@@ -13,6 +13,7 @@ import * as subscriptions from '../../subscriptions/src/client/index.tsx'
 import * as bridge from '../../browser-bridge/src/client/index.js'
 import * as configCenter from '../../config-center/src/client/index.tsx'
 import * as gateway from '../../gateway/src/client/index.tsx'
+import * as html from '../../html/src/client/index.tsx'
 import { clientFor as otelClient } from '../../otel/src/client/index.jsx'
 import { MODULES, MODULES_API, type Module, type ModuleMap } from './modules.ts'
 import { createSidebarStore, loadSidebarPreferences } from './client/sidebar.ts'
@@ -31,6 +32,7 @@ const PLUGINS: Record<Module, unknown> = {
   subscriptions: { name: 'subscriptions-client', ...subscriptions },
   configCenter: { name: 'config-center-client', ...configCenter },
   gateway: { name: 'gateway-client', ...gateway },
+  html: { name: 'html-client', ...html },
 }
 
 type Slots = PinSlots & {
