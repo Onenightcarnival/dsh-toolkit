@@ -52,7 +52,7 @@ const IMAGE_TYPES: Readonly<Record<string, string>> = {
  * @param reference - attribute value.
  * @returns false for schemes, root-relative, fragment-only and query-only references.
  */
-function relative(reference: string): boolean {
+export function isRelativeReference(reference: string): boolean {
   return reference.length > 0 && !/^(?:[a-z][a-z\d+.-]*:|[/\\#?])/iu.test(reference) && !reference.includes('\0')
 }
 
@@ -102,7 +102,7 @@ export async function packAssets(html: string, readRelative: ReadRelative, signa
     if (!script && !(element.getAttribute('rel') ?? '').toLowerCase().split(/\s+/u).includes('stylesheet')) continue
     // The selector guarantees the attribute.
     const reference = element.getAttribute(script ? 'src' : 'href') as string
-    if (!relative(reference) || !(script ? /\.js$/iu : /\.css$/iu).test(pathOf(reference))) continue
+    if (!isRelativeReference(reference) || !(script ? /\.js$/iu : /\.css$/iu).test(pathOf(reference))) continue
     const kind = script ? 'script' : 'stylesheet'
     const key = `${kind}:${reference}`
     if (seen.has(key)) continue
@@ -114,7 +114,7 @@ export async function packAssets(html: string, readRelative: ReadRelative, signa
     const reference = element.getAttribute('src') as string
     const type = imageType(reference)
     const key = `image:${reference}`
-    if (!relative(reference) || type === undefined || seen.has(key)) continue
+    if (!isRelativeReference(reference) || type === undefined || seen.has(key)) continue
     seen.add(key)
     let data: Uint8Array
     try {
@@ -165,4 +165,47 @@ export function inlineAssets(html: string, assets: readonly HtmlAsset[], stylesh
 export function serializeDocument(parsed: Document): string {
   const doctype = parsed.doctype === null ? '' : `<!DOCTYPE ${parsed.doctype.name}>`
   return doctype + parsed.documentElement.outerHTML
+}
+
+/**
+ * One self-contained document: packed images as data URLs, stylesheets as
+ * `<style>` elements and classic scripts as inline scripts.
+ * @param html - document text.
+ * @param assets - packed assets.
+ * @returns the document with every packed dependency inlined.
+ */
+export function standaloneDocument(html: string, assets: readonly HtmlAsset[]): string {
+  const scripts = new Map(assets.filter(asset => asset.kind === 'script').map(asset => [asset.reference, asset.text]))
+  const inlined = inlineAssets(html, assets, true)
+  if (scripts.size === 0) return inlined
+  const parsed = new DOMParser().parseFromString(inlined, 'text/html')
+  for (const element of parsed.querySelectorAll('script[src]')) {
+    const text = scripts.get(element.getAttribute('src') as string)
+    if (text === undefined) continue
+    element.removeAttribute('src')
+    // An inline script ends at the first end tag in its text.
+    element.textContent = text.replace(/<\/(script)/giu, '<\\/$1')
+  }
+  return serializeDocument(parsed)
+}
+
+/**
+ * Path of a packed asset inside an archive of the document's directory.
+ * @param reference - the asset's attribute value.
+ * @returns the decoded `/`-separated path, or undefined when it leaves the directory.
+ */
+export function archivePath(reference: string): string | undefined {
+  let path: string
+  try {
+    path = decodeURIComponent(pathOf(reference))
+  } catch {
+    return undefined
+  }
+  const segments: string[] = []
+  for (const segment of path.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') return undefined
+    segments.push(segment)
+  }
+  return segments.length === 0 ? undefined : segments.join('/')
 }

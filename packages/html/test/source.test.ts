@@ -27,6 +27,11 @@ function nodeOf(source: string, tag: string, nth = 0) {
   return node
 }
 
+function soleText(source: string, tag: string, nth = 0) {
+  const block = nodeOf(source, tag, nth).block
+  return block !== undefined && block.shape.length === 0 ? block.runs[0] : undefined
+}
+
 test('annotate: every source element gets an index and its exact source range', () => {
   const { html, nodes } = annotate(PAGE)
   const h1 = nodes.find(node => node.tag === 'h1')
@@ -40,15 +45,51 @@ test('annotate: every source element gets an index and its exact source range', 
   assert.match(html, /^<!DOCTYPE html>/u)
 })
 
-test('annotate: text ranges only for text-only elements outside raw text elements', () => {
-  const h1 = nodeOf(PAGE, 'h1')
-  assert.deepEqual(h1.text, { start: PAGE.indexOf('Fish'), end: PAGE.indexOf('</h1>'), value: 'Fish & chips' })
-  assert.equal(nodeOf(PAGE, 'p').text, undefined, 'mixed content')
-  assert.ok(nodeOf(PAGE, 'b').text)
-  assert.equal(nodeOf(PAGE, 'title').text, undefined, 'raw text element')
-  assert.equal(nodeOf(PAGE, 'style').text, undefined, 'raw text element')
-  assert.equal(nodeOf(PAGE, 'li').text, undefined, 'implied end tag')
-  assert.equal(nodeOf(PAGE, 'main').text, undefined, 'element children')
+test('annotate: text blocks are the outermost elements with direct text and closed phrasing descendants', () => {
+  assert.deepEqual(soleText(PAGE, 'h1'), { start: PAGE.indexOf('Fish'), end: PAGE.indexOf('</h1>'), value: 'Fish & chips' })
+  const { nodes } = annotate(PAGE)
+  const p = nodes.findIndex(node => node.tag === 'p')
+  const b = nodes.findIndex(node => node.tag === 'b')
+  const block = nodes[p]?.block
+  assert.ok(block, 'mixed content is one block')
+  assert.deepEqual(block.shape, [`+${b}`, `-${b}`])
+  assert.deepEqual(block.runs.map(run => run.value), ['Hello ', 'world', ''])
+  assert.deepEqual(block.runs.map(run => PAGE.slice(run.start, run.end)), ['Hello ', 'world', ''])
+  assert.equal(block.runs[2]?.start, PAGE.indexOf('</p>'), 'an empty run sits where its text would start')
+  assert.equal(nodes[b]?.block, undefined, 'inside a block')
+  assert.equal(nodeOf(PAGE, 'title').block, undefined, 'raw text element')
+  assert.equal(nodeOf(PAGE, 'style').block, undefined, 'raw text element')
+  assert.equal(nodeOf(PAGE, 'li').block, undefined, 'implied end tag')
+  assert.equal(nodeOf(PAGE, 'main').block, undefined, 'no direct text')
+  assert.equal(nodeOf('<div>a<p>b</p></div>', 'div').block, undefined, 'block-level child')
+  assert.ok(nodeOf('<div>a<p>b</p></div>', 'p').block)
+  assert.equal(nodeOf('<p>a<!-- c -->b</p>', 'p').block, undefined, 'comment between text')
+  assert.equal(nodeOf('<p>a < b</p>', 'p').block, undefined, 'raw "<" in text')
+  assert.ok(nodeOf('<p><span>a</span></p>', 'span').block, 'no direct text on the parent')
+})
+
+test('annotate: closed and movable elements, sibling links and editable attributes', () => {
+  const source = '<body><ul><li>a<li>b</li></ul><img src="a.png" alt=x style=\'color: red\' /><p id="k">t</p></body>'
+  const { nodes } = annotate(source)
+  const at = (tag: string, nth = 0): number => nodes.flatMap((node, index) => node.tag === tag ? [index] : [])[nth] as number
+  assert.equal(nodes[at('li')]?.closed, false)
+  assert.equal(nodes[at('li', 1)]?.closed, true)
+  assert.equal(nodes[at('img')]?.closed, true)
+  assert.equal(nodes[at('body')]?.movable, false)
+  assert.equal(nodes[at('img')]?.movable, true)
+  assert.equal(nodes[at('ul')]?.next, at('img'))
+  assert.equal(nodes[at('img')]?.previous, at('ul'))
+  assert.equal(nodes[at('img')]?.next, at('p'))
+  assert.equal(nodes[at('p')]?.next, undefined)
+  const img = nodes[at('img')]
+  assert.ok(img)
+  assert.equal(source.slice(img.attributes.src?.start, img.attributes.src?.end), 'src="a.png"')
+  assert.equal(source.slice(img.attributes.alt?.start, img.attributes.alt?.end), 'alt=x')
+  assert.equal(source.slice(img.attributes.style?.start, img.attributes.style?.end), 'style=\'color: red\'')
+  assert.equal(nodes[at('p')]?.attributes.style, undefined)
+  const style = annotate('<style>a{}</style>').nodes[0]
+  assert.ok(style)
+  assert.equal(style.innerEnd, '<style>a{}'.length)
 })
 
 test('annotate: implied elements carry no index; oversized documents stay unannotated', () => {
@@ -70,7 +111,7 @@ test('nodeSource: long elements keep their head and tail', () => {
 
 test('textReplacement: plain text changes replace the smallest span', () => {
   const source = '<p>Hello world</p>'
-  const text = nodeOf(source, 'p').text
+  const text = soleText(source, 'p')
   assert.ok(text)
   const change = textReplacement(source, text, 'Hello world', 'Hello brave world')
   assert.deepEqual(change, { start: 9, end: 9, expected: '', replacement: 'brave ' })
@@ -79,14 +120,14 @@ test('textReplacement: plain text changes replace the smallest span', () => {
 })
 
 test('textReplacement: untouched character references keep their spelling', () => {
-  const h1 = nodeOf(PAGE, 'h1').text
+  const h1 = soleText(PAGE, 'h1')
   assert.ok(h1)
   const change = textReplacement(PAGE, h1, 'Fish & chips', 'Fish & peas')
   assert.ok(typeof change !== 'string')
   const next = PAGE.slice(0, change.start) + change.replacement + PAGE.slice(change.end)
   assert.match(next, /<h1 id="headline">Fish &amp; peas<\/h1>/u)
 
-  const button = nodeOf(PAGE, 'button').text
+  const button = soleText(PAGE, 'button')
   assert.ok(button)
   assert.equal(button.value, 'Start now')
   const edited = textReplacement(PAGE, button, 'Start now', 'Start today')
@@ -96,7 +137,7 @@ test('textReplacement: untouched character references keep their spelling', () =
 
 test('textReplacement: a change inside a reference replaces the whole reference; markup is escaped', () => {
   const source = '<p>a &amp; b</p>'
-  const text = nodeOf(source, 'p').text
+  const text = soleText(source, 'p')
   assert.ok(text)
   const change = textReplacement(source, text, 'a & b', 'a + b')
   assert.deepEqual(change, { start: 5, end: 10, expected: '&amp;', replacement: '+' })
@@ -108,7 +149,7 @@ test('textReplacement: a change inside a reference replaces the whole reference;
 
 test('textReplacement: unchanged and stale edits produce no replacement', () => {
   const source = '<p>Hello</p>'
-  const text = nodeOf(source, 'p').text
+  const text = soleText(source, 'p')
   assert.ok(text)
   assert.equal(textReplacement(source, text, 'Hello', 'Hello'), 'unchanged')
   assert.equal(textReplacement(source, text, 'Changed by script', 'x'), 'stale')
@@ -116,7 +157,7 @@ test('textReplacement: unchanged and stale edits produce no replacement', () => 
 
 test('textReplacement: astral characters are never split', () => {
   const source = '<p>a😀b</p>'
-  const text = nodeOf(source, 'p').text
+  const text = soleText(source, 'p')
   assert.ok(text)
   const change = textReplacement(source, text, 'a😀b', 'a😁b')
   assert.ok(typeof change !== 'string')

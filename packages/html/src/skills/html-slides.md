@@ -5,7 +5,7 @@ description: Create or revise a slide deck as a single HTML file with keyboard n
 
 # HTML slides
 
-Produce a presentation as one self-contained `.html` file in the workspace. The user reviews it in the right sidebar preview, quotes slides or elements into the chat, and edits text in place.
+Produce a presentation as one self-contained `.html` file in the workspace. The user reviews it in the right sidebar preview, quotes slides or elements into the chat, and edits text, styles and adjustable values in place.
 
 ## Deliverable
 
@@ -18,7 +18,7 @@ Produce a presentation as one self-contained `.html` file in the workspace. The 
 
 - Fixed 16:9 canvas: each slide 1280 × 720 CSS px, scaled to the viewport with `transform: scale()` computed from `innerWidth` and `innerHeight`.
 - With scripts stopped, slides stack vertically at full width with a gap, so every slide is visible and readable in the preview.
-- CSS custom properties in `:root` for palette, fonts and spacing; one title style, one body style, one caption style.
+- CSS custom properties in `:root` for palette, fonts and spacing; one title style, one body style, one caption style. See [Adjustable values](#adjustable-values).
 - Slide types as classes: `title`, `section`, `content`, `two-column`, `image`, `quote`, `closing`.
 - At most about 40 words per content slide; one idea per slide; speaker notes in `<aside class="notes">`, hidden on screen.
 
@@ -30,7 +30,7 @@ Produce a presentation as one self-contained `.html` file in the workspace. The 
 
 ## Print
 
-`@media print` places one slide per page at 1280 × 720 px with `@page { size: 1280px 720px; margin: 0 }`, shows all slides, hides the counter and notes. Printing from a browser produces a PDF of the deck.
+`@media print` places one slide per page at 1280 × 720 px with `@page { size: 1280px 720px; margin: 0 }`, shows all slides, hides the counter and notes. The preview's **Print / PDF** export and a browser's print both produce a PDF of the deck.
 
 ## Writing
 
@@ -38,9 +38,17 @@ Produce a presentation as one self-contained `.html` file in the workspace. The 
 - Titles state the slide's conclusion ("Churn fell 18 % after onboarding changes"), not its topic ("Churn").
 - Content in the user's language; numbers with units and sources.
 
+## Adjustable values
+
+The preview lists the custom properties of the top-level `:root` rule in the file's `<style>` element as controls: a color picker for a single color, a slider for a single length or number, a text field for anything else. Saving a control rewrites that declaration.
+
+- Declare every value the user is likely to tune there: palette, title and body sizes, slide padding.
+- One value per property: `--brand: #2563eb`, `--radius: 8px`, `--gap: 1.5rem`, `--scale: 1.25`. Colors as hex.
+- Rules read these properties with `var()` and repeat no literal copy of them, so one control changes every use.
+
 ## Revising from a quote
 
-Quotes headed `## HTML Element <n>` give `File`, `Lines`, `Selector` and source. Edit that slide or element only, keep the deck's other slides byte for byte, and keep slide ids continuous when adding or removing slides. Read the file again before editing: the user may have changed text in place.
+Quotes headed `## HTML Element <n>` give `File`, `Lines`, `Selector` and source. Edit that slide or element only, keep the deck's other slides byte for byte, and keep slide ids continuous when adding or removing slides. Read the file again before editing: in the preview the user changes text, `:root` values, inline `style` attributes and images, and removes, repeats and reorders elements.
 
 ## Check
 

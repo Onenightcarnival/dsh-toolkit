@@ -2,6 +2,29 @@
 import { useSyncExternalStore } from 'react'
 import type { PreviewMode } from './bridge.ts'
 
+/** Preview width: the available width, or a device width. */
+export type Viewport = 'auto' | 'desktop' | 'tablet' | 'mobile'
+
+/** CSS pixel width of each device viewport. */
+export const VIEWPORT_WIDTH: Readonly<Record<Exclude<Viewport, 'auto'>, number>> = { desktop: 1280, tablet: 768, mobile: 375 }
+
+/** Preview scale: fit the available width, or a fixed factor. */
+export type Zoom = 'fit' | 0.5 | 0.75 | 1 | 1.25 | 1.5
+
+/** Fixed zoom factors offered. */
+export const ZOOM_LEVELS: readonly Exclude<Zoom, 'fit'>[] = [0.5, 0.75, 1, 1.25, 1.5]
+
+/** Export targets. */
+export type ExportKind = 'standalone' | 'archive' | 'print'
+
+/** Undo and redo journal ids, valid for one file text. */
+export interface EditHistory {
+  /** File text the ids apply to. */
+  readonly text: string
+  readonly undo: readonly string[]
+  readonly redo: readonly string[]
+}
+
 /** One tab's preview state. */
 export interface TabState {
   readonly mode: PreviewMode
@@ -9,13 +32,28 @@ export interface TabState {
   readonly scripts?: boolean
   /** Last reported document scroll position, restored after each reload. */
   readonly scroll?: { readonly x: number; readonly y: number }
+  /** Whether the tweak panel is open. */
+  readonly tweaks: boolean
+  readonly viewport: Viewport
+  readonly zoom: Zoom
+  /** Node index of the element selected in style mode. */
+  readonly selection?: number
+  readonly history?: EditHistory
 }
 
-const INITIAL: TabState = { mode: 'view' }
+/** Commands the document body performs for the toolbar. */
+export interface TabActions {
+  undo(): void
+  redo(): void
+  export(kind: ExportKind): void
+}
+
+const INITIAL: TabState = { mode: 'view', tweaks: false, viewport: 'auto', zoom: 'fit' }
 
 /** Tab-keyed state with change subscriptions. */
 export class TabStore {
   private readonly states = new Map<string, TabState>()
+  private readonly actions = new Map<string, TabActions>()
   private readonly listeners = new Set<() => void>()
 
   /**
@@ -27,12 +65,17 @@ export class TabStore {
   }
 
   /**
-   * Merge a change into a tab's state.
+   * Merge a change into a tab's state. An `undefined` field clears that field.
    * @param tab - tab id.
    * @param change - fields to replace.
    */
-  update(tab: string, change: Partial<TabState>): void {
-    this.states.set(tab, { ...this.get(tab), ...change })
+  update(tab: string, change: { [Key in keyof TabState]?: TabState[Key] | undefined }): void {
+    const next: Record<string, unknown> = { ...this.get(tab) }
+    for (const [key, value] of Object.entries(change)) {
+      if (value === undefined) delete next[key]
+      else next[key] = value
+    }
+    this.states.set(tab, next as unknown as TabState)
     for (const listener of this.listeners) listener()
   }
 
@@ -41,7 +84,27 @@ export class TabStore {
    * @param tab - tab id.
    */
   forget(tab: string): void {
+    this.actions.delete(tab)
     if (this.states.delete(tab)) for (const listener of this.listeners) listener()
+  }
+
+  /**
+   * Register the mounted body's commands for a tab.
+   * @param tab - tab id.
+   * @param actions - commands.
+   * @returns the function that removes them.
+   */
+  provide(tab: string, actions: TabActions): () => void {
+    this.actions.set(tab, actions)
+    return () => { if (this.actions.get(tab) === actions) this.actions.delete(tab) }
+  }
+
+  /**
+   * @param tab - tab id.
+   * @returns the mounted body's commands, or undefined while no body is mounted.
+   */
+  commands(tab: string): TabActions | undefined {
+    return this.actions.get(tab)
   }
 
   /**

@@ -1,6 +1,7 @@
 /**
  * Iframe documents. Both run in an opaque-origin sandbox with scripts allowed
- * and carry the bridge as their first script.
+ * and carry one script of the plugin as their first script: the bridge in the
+ * preview, the print trigger in a print frame.
  *
  * | Document | Page scripts | Network | Local assets |
  * |---|---|---|---|
@@ -18,13 +19,32 @@ function nonce(): string {
   return Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+/** The preview's first script. */
+export function previewScript(): string {
+  return bridgeScript(NODE_ATTRIBUTE)
+}
+
 /**
- * Static document: sanitized markup, no page scripts, no network, the bridge allowed by nonce.
- * @param html - annotated document text.
+ * First script of a print frame: prints once the page has loaded and reports when the dialog closes.
+ * @param channel - message channel name.
+ * @returns a self-invoking script.
+ */
+export function printScript(channel: string): string {
+  return `(function(channel){
+var done=function(){parent.postMessage({channel:channel,type:'printed'},'*')};
+addEventListener('afterprint',done);
+addEventListener('load',function(){setTimeout(function(){try{print()}catch(error){done()}},300)});
+})(${JSON.stringify(channel)});`
+}
+
+/**
+ * Static document: sanitized markup, no page scripts, no network, the first script allowed by nonce.
+ * @param html - document text.
  * @param assets - packed assets; stylesheets and images apply.
+ * @param first - the plugin's script.
  * @returns complete document text.
  */
-export function createStaticDocument(html: string, assets: readonly HtmlAsset[]): string {
+export function createStaticDocument(html: string, assets: readonly HtmlAsset[], first: string): string {
   const clean = DOMPurify.sanitize(inlineAssets(html, assets, true), {
     WHOLE_DOCUMENT: true,
     FORBID_TAGS: ['noscript', 'base', 'link', 'meta', 'iframe', 'frame', 'object', 'embed', 'set', 'animate', 'animateMotion', 'animateTransform'],
@@ -39,18 +59,19 @@ export function createStaticDocument(html: string, assets: readonly HtmlAsset[])
   charset.setAttribute('charset', 'utf-8')
   const script = parsed.createElement('script')
   script.setAttribute('nonce', key)
-  script.textContent = bridgeScript(NODE_ATTRIBUTE)
+  script.textContent = first
   parsed.head.prepend(charset, policy, script)
   return `<!doctype html>${parsed.documentElement.outerHTML}`
 }
 
 /**
- * Insert the bridge as the first element of the head.
- * @param html - serialized annotated document, which always has a head.
- * @returns the document with the bridge.
+ * Insert a script as the first element of the head.
+ * @param html - serialized document.
+ * @param first - script text.
+ * @returns the document with the script.
  */
-function withBridge(html: string): string {
-  const script = `<script>${bridgeScript(NODE_ATTRIBUTE)}</script>`
+function withScript(html: string, first: string): string {
+  const script = `<script>${first}</script>`
   const head = /<head(?:\s[^>]*)?>/iu.exec(html)
   return head === null ? script + html : html.slice(0, head.index + head[0].length) + script + html.slice(head.index + head[0].length)
 }
@@ -59,12 +80,13 @@ function withBridge(html: string): string {
  * Interactive document: a fixed bootstrap that writes the page into the sandbox.
  * Packed scripts and stylesheets become blob URLs created inside the sandbox,
  * because the opaque origin cannot load blob URLs the parent creates.
- * @param html - annotated document text.
+ * @param html - document text.
  * @param assets - packed assets.
+ * @param first - the plugin's script.
  * @returns bootstrap document text.
  */
-export function createInteractiveDocument(html: string, assets: readonly HtmlAsset[]): string {
-  const page = withBridge(inlineAssets(html, assets, false))
+export function createInteractiveDocument(html: string, assets: readonly HtmlAsset[], first: string): string {
+  const page = withScript(inlineAssets(html, assets, false), first)
   const payload = encodeText(JSON.stringify({
     html: page,
     assets: assets.filter(asset => asset.kind !== 'image').map(asset => ({ kind: asset.kind, reference: asset.reference, text: asset.text })),

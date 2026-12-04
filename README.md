@@ -15,7 +15,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | [`@onenightcarnival/dsh-config-center`](packages/config-center/README.md) | MCP and skill management, dedicated uv / Python environment, common settings of built-in plugins | Sidebar → MCP / Skills; Settings → Environment dependencies / Plugins → Common settings |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.md) | Layered career records, lessons, human corrections, version history and `memory_*` tools | Sidebar "Memory" |
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.md) | Local API gateway: OpenAI Chat Completions / Responses and Anthropic Messages endpoints over the configured models, API keys, usage accounting | Sidebar "API gateway" |
-| [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input and edits text in place; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
+| [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input, edits text, styles and `:root` variables in place with undo, and exports standalone HTML, ZIP and PDF; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
 | [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all ten plugins | Each module's entry point |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.md) | Chrome / Firefox MV3 extension paired with the bridge | Browser side panel |
 

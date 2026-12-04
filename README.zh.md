@@ -15,7 +15,7 @@
 | [`@onenightcarnival/dsh-config-center`](packages/config-center/README.zh.md) | MCP 与技能管理、专属 uv / Python 环境、内置插件常用设置 | 主侧栏 → MCP / 技能；设置 → 环境依赖 / 内置插件 → 常用设置 |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.zh.md) | 分层履历、项目经验、人工修正与版本历史，`memory_*` 工具 | 左侧栏「记忆」 |
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.zh.md) | 本机 API 网关：以 OpenAI Chat Completions / Responses 与 Anthropic Messages 协议提供已配置模型，API key 与用量统计 | 侧栏「API 网关」 |
-| [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框、就地修改文字；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
+| [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
 | [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十个插件的集成包 | 各模块对应入口 |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.zh.md) | Chrome / Firefox MV3 扩展，与浏览器桥配对 | 浏览器侧边栏 |
 

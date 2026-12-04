@@ -5,7 +5,7 @@ description: Write or revise a data report, dashboard or illustrated document as
 
 # HTML report
 
-Produce a report or dashboard as one self-contained `.html` file in the workspace. The user reviews it in the right sidebar preview, quotes sections, figures or numbers into the chat, and edits text in place.
+Produce a report or dashboard as one self-contained `.html` file in the workspace. The user reviews it in the right sidebar preview, quotes sections, figures or numbers into the chat, and edits text, styles and adjustable values in place.
 
 ## Deliverable
 
@@ -26,7 +26,7 @@ Produce a report or dashboard as one self-contained `.html` file in the workspac
 - One message per chart; the title states it.
 - Bar charts for comparisons, line charts for time series, no pie charts with more than four parts, no 3D.
 - Axes start at zero for bars; labeled axes with units; direct labels instead of legends where possible.
-- Colors from CSS custom properties, readable in light and dark themes; at most one highlight color per chart.
+- Colors from CSS custom properties, readable in light and dark themes; at most one highlight color per chart. See [Adjustable values](#adjustable-values).
 - `<title>` and `aria-label` on each `<svg>` describing the data.
 
 ## Writing
@@ -35,9 +35,21 @@ Produce a report or dashboard as one self-contained `.html` file in the workspac
 - Text sits directly in its element, so it is editable in the preview and maps to exact source lines.
 - Content in the user's language.
 
+## Print
+
+`@media print` hides controls that only work on screen, keeps each figure and table on one page with `break-inside: avoid`, and sets `@page { margin: 16mm }`. The preview's **Print / PDF** export and a browser's print both produce a PDF of the report.
+
+## Adjustable values
+
+The preview lists the custom properties of the top-level `:root` rule in the file's `<style>` element as controls: a color picker for a single color, a slider for a single length or number, a text field for anything else. Saving a control rewrites that declaration.
+
+- Declare every value the user is likely to tune there: palette, highlight color, spacing unit, base font size.
+- One value per property: `--brand: #2563eb`, `--radius: 8px`, `--gap: 1.5rem`, `--scale: 1.25`. Colors as hex.
+- Rules read these properties with `var()` and repeat no literal copy of them, so one control changes every use.
+
 ## Revising from a quote
 
-Quotes headed `## HTML Element <n>` give `File`, `Lines`, `Selector` and source. Change the quoted section, figure or number and anything that must stay consistent with it (totals, summary, metric cards); keep everything else byte for byte. Read the file again before editing: the user may have changed text in place.
+Quotes headed `## HTML Element <n>` give `File`, `Lines`, `Selector` and source. Change the quoted section, figure or number and anything that must stay consistent with it (totals, summary, metric cards); keep everything else byte for byte. Read the file again before editing: in the preview the user changes text, `:root` values, inline `style` attributes and images, and removes, repeats and reorders elements.
 
 ## Check
 

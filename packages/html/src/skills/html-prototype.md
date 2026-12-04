@@ -5,7 +5,7 @@ description: Build or revise an interactive UI prototype, landing page, app scre
 
 # HTML prototype
 
-Produce a clickable prototype as one self-contained `.html` file in the workspace. The user opens it in the right sidebar preview, picks elements to quote them into the chat, and edits text in place.
+Produce a clickable prototype as one self-contained `.html` file in the workspace. The user opens it in the right sidebar preview, picks elements to quote them into the chat, and edits text, styles and adjustable values in place.
 
 ## Deliverable
 
@@ -24,11 +24,19 @@ Produce a clickable prototype as one self-contained `.html` file in the workspac
 
 ## Visual system
 
-- CSS custom properties in `:root` for color, spacing, radius and type scale; components read only these variables.
+- CSS custom properties in `:root` for color, spacing, radius and type scale; components read only these variables. See [Adjustable values](#adjustable-values).
 - Light and dark themes through `@media (prefers-color-scheme: dark)` overriding the variables.
 - Responsive from 360 px wide: CSS grid and flex with `minmax()` and `clamp()`; the preview pane is often narrow.
 - Realistic content: plausible names, numbers and copy in the user's language. No lorem ipsum.
 - Visible focus styles and sufficient contrast (WCAG AA).
+
+## Adjustable values
+
+The preview lists the custom properties of the top-level `:root` rule in the file's `<style>` element as controls: a color picker for a single color, a slider for a single length or number, a text field for anything else. Saving a control rewrites that declaration.
+
+- Declare every value the user is likely to tune there: brand and surface colors, corner radius, spacing unit, type scale.
+- One value per property: `--brand: #2563eb`, `--radius: 8px`, `--gap: 1.5rem`, `--scale: 1.25`. Colors as hex.
+- Rules read these properties with `var()` and repeat no literal copy of them, so one control changes every use.
 
 ## Revising from a quote
 
@@ -38,7 +46,7 @@ A user message can contain quotes headed `## HTML Element <n>` with `File`, `Lin
 2. Change that element and only what the instruction requires; keep the rest of the file byte for byte.
 3. A quote marked "Created at runtime by a script" names rendered output: change the script or data that produces it.
 
-The user may also have edited text directly; read the file again before editing it.
+Read the file again before editing: in the preview the user changes text, `:root` values, inline `style` attributes and images, and removes, repeats and reorders elements.
 
 ## Check
 

@@ -128,8 +128,8 @@
       "ext": "tgz",
       "title": { "zh": "HTML 编辑", "en": "HTML editor" },
       "description": {
-        "zh": "HTML 预览：选取元素引用到对话输入框、就地修改文字，附原型、幻灯片与报告技能。",
-        "en": "HTML preview that quotes picked elements into the chat input and edits text in place, with prototype, slide deck and report skills."
+        "zh": "HTML 预览：选取元素引用到对话输入框，就地修改文字、样式与变量，导出独立 HTML、ZIP 与 PDF，附原型、幻灯片与报告技能。",
+        "en": "HTML preview that quotes picked elements into the chat input, edits text, styles and variables in place, and exports standalone HTML, ZIP and PDF, with prototype, slide deck and report skills."
       }
     },
     {

@@ -6,7 +6,7 @@
  */
 import type { ComponentType, ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { HTML_EDIT_API, HTML_EXTENSIONS, type HtmlEditRequest, type HtmlEditResponse } from '../protocol.ts'
+import { HTML_ASSET_API, HTML_EDIT_API, HTML_EXTENSIONS, type HtmlAssetResponse, type HtmlEditResponse, type HtmlFailure } from '../protocol.ts'
 import { HtmlEditorAction } from './HtmlEditorAction.tsx'
 import { HtmlEditorBody, type HtmlEditorInjected } from './HtmlEditorBody.tsx'
 import { en, NS, zh } from './locales.ts'
@@ -102,15 +102,21 @@ function injectStyles(): void {
   document.head.appendChild(tag)
 }
 
-async function postEdit(request: HtmlEditRequest): Promise<HtmlEditResponse> {
+/**
+ * Post a JSON request to a host route.
+ * @param route - route path.
+ * @param request - request body.
+ * @returns the route's response body; transport failures become an `unwritable` failure.
+ */
+async function post<Response extends { ok: true } | HtmlFailure>(route: string, request: unknown): Promise<Response | HtmlFailure> {
   try {
-    const response = await fetch(HTML_EDIT_API, {
+    const response = await fetch(route, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(request),
     })
-    const body = await response.json() as HtmlEditResponse
+    const body = await response.json() as Response | HtmlFailure | null
     if (typeof body === 'object' && body !== null && 'ok' in body) return body
     return { ok: false, code: 'unwritable', error: `HTTP ${String(response.status)}` }
   } catch (error) {
@@ -147,7 +153,8 @@ export function apply(ctx: ClientContext): void {
       input.focus()
       return true
     },
-    edit: postEdit,
+    edit: request => post<Extract<HtmlEditResponse, { ok: true }>>(HTML_EDIT_API, request),
+    upload: request => post<Extract<HtmlAssetResponse, { ok: true }>>(HTML_ASSET_API, request),
   }
 
   ctx.effect(() => services.slots.inject('sidebar.right.tab.document', () => services.slots.register({
