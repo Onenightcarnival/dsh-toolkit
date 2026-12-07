@@ -2,7 +2,7 @@
 /**
  * Input: package and extension builds; `--build` builds them first.
  * Output: dist/
- *   onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,subscriptions,config-center,memory,gateway,html,voice,toolkit}-<v>.tgz
+ *   onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,subscriptions,config-center,memory,gateway,html,voice,livechat,toolkit}-<v>.tgz
  *   dsh-browser-extension-chrome-<v>.zip (extension entries at archive root)
  *   SHA256SUMS.txt
  * Check: featured.json lists every plugin package and the extension zip, and
@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const PLUGINS = ['packages/rdb', 'packages/s3', 'packages/http', 'packages/otel', 'packages/browser-bridge', 'packages/subscriptions', 'packages/config-center', 'packages/memory', 'packages/gateway', 'packages/html', 'packages/voice', 'packages/toolkit']
+const PLUGINS = ['packages/rdb', 'packages/s3', 'packages/http', 'packages/otel', 'packages/browser-bridge', 'packages/subscriptions', 'packages/config-center', 'packages/memory', 'packages/gateway', 'packages/html', 'packages/voice', 'packages/livechat', 'packages/toolkit']
 const EXTENSION_DIR = join(ROOT, 'extensions', 'dsh-browser')
 const OUT_DIR = join(ROOT, 'dist')
 const CATALOG = join(ROOT, 'featured.json')

@@ -1,7 +1,7 @@
 {
   "name": "@onenightcarnival/dsh-toolkit",
   "version": "0.9.13",
-  "description": "All Onenightcarnival plugins for DeepSeek Harness (dsh) in one self-contained package: relational databases (dsh-rdb), S3 storage (dsh-s3), HTTP API client (dsh-http), OpenTelemetry export (dsh-otel), browser bridge (dsh-bridge-browser), configuration center (dsh-config-center), career memory (dsh-memory), API gateway (dsh-gateway), HTML design (dsh-html), voice mode (dsh-voice); ChatGPT subscription models (dsh-subscriptions)",
+  "description": "All Onenightcarnival plugins for DeepSeek Harness (dsh) in one self-contained package: relational databases (dsh-rdb), S3 storage (dsh-s3), HTTP API client (dsh-http), OpenTelemetry export (dsh-otel), browser bridge (dsh-bridge-browser), configuration center (dsh-config-center), career memory (dsh-memory), API gateway (dsh-gateway), HTML design (dsh-html), voice mode (dsh-voice), live chat (dsh-livechat); ChatGPT subscription models (dsh-subscriptions)",
   "author": "onenightcarnival",
   "license": "MIT",
   "repository": {
@@ -24,7 +24,8 @@
     "browser",
     "mcp",
     "html",
-    "voice"
+    "voice",
+    "livechat"
   ],
   "engines": {
     "dsh": ">=0.2.2-rc.5"
@@ -103,6 +104,7 @@
     "@deepseek-ai/dsh-error": "0.2.2-rc.5",
     "@onenightcarnival/dsh-html": "workspace:*",
     "@onenightcarnival/dsh-voice": "workspace:*",
+    "@onenightcarnival/dsh-livechat": "workspace:*",
     "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
     "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
     "dompurify": "^3.4.16",
