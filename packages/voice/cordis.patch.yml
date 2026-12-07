@@ -1,0 +1,4 @@
+# Web profile row: host half (exports ".") serves /api/dsh-voice; client half (exports "./client") mounts the voice mode control.
+- insert:
+    - id: voice
+      name: '@onenightcarnival/dsh-voice'

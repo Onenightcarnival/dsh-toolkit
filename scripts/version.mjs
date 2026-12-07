@@ -28,6 +28,7 @@ const FILES = [
   { path: 'packages/config-center/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/gateway/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/html/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
+  { path: 'packages/voice/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/toolkit/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'extensions/dsh-browser/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'extensions/dsh-browser/manifest.json', field: /^(\s*"version":\s*)"([^"]*)"/m, numericOnly: true },

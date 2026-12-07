@@ -14,6 +14,7 @@ import * as bridge from '../../browser-bridge/src/client/index.js'
 import * as configCenter from '../../config-center/src/client/index.tsx'
 import * as gateway from '../../gateway/src/client/index.tsx'
 import * as html from '../../html/src/client/index.tsx'
+import * as voice from '../../voice/src/client/index.tsx'
 import { clientFor as otelClient } from '../../otel/src/client/index.jsx'
 import { MODULES, MODULES_API, type Module, type ModuleMap } from './modules.ts'
 import { createSidebarStore, loadSidebarPreferences } from './client/sidebar.ts'
@@ -33,6 +34,7 @@ const PLUGINS: Record<Module, unknown> = {
   configCenter: { name: 'config-center-client', ...configCenter },
   gateway: { name: 'gateway-client', ...gateway },
   html: { name: 'html-client', ...html },
+  voice: { name: 'voice-client', ...voice },
 }
 
 type Slots = PinSlots & {
@@ -64,7 +66,7 @@ export async function apply(ctx: Context): Promise<void> {
   }
 
   ctx.effect(() => persistPanelPins(slots, store), 'dsh-toolkit: sidebar pins')
-  for (const module of ['otel', 'configCenter'] as const) {
+  for (const module of ['otel', 'configCenter', 'voice'] as const) {
     if (!mounted[module]) continue
     for (const { id, icon } of SECTION_ICONS[module]) {
       ctx.effect(() => slots.inject('settings.section.icon', () => slots.register({ name: 'settings.section.icon', id }, icon)), `dsh-toolkit: settings icon ${id}`)

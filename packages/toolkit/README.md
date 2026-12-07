@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh.md)
 
-Integrated plugin package for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), containing ten modules. Each module retains its standalone panels, tools, settings, data files and API paths.
+Integrated plugin package for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), containing eleven modules. Each module retains its standalone panels, tools, settings, data files and API paths.
 
 ## Installation
 
@@ -31,6 +31,7 @@ The integrated package and standalone plugins are mutually exclusive. Runtime co
 | `configCenter` | Configuration center | [Config center](../config-center/README.md#config) |
 | `gateway` | API gateway | [API gateway](../gateway/README.md#panel) |
 | `html` | HTML design | [HTML](../html/README.md#configuration) |
+| `voice` | Voice mode | [Voice](../voice/README.md#configuration) |
 
 Web profile plugin ID: `toolkit`. Configuration file: `~/.dsh/profiles/web/cordis.patch.yml`.
 
@@ -56,10 +57,10 @@ An override replaces the entire `config` object; retained custom values must be 
 config → host modules → GET /api/dsh-toolkit/modules → corresponding client plugins
 ```
 
-Mount order: `rdb → s3 → http → otel → browser → subscriptions → configCenter → memory → gateway → html`. The endpoint returns the modules enabled by configuration:
+Mount order: `rdb → s3 → http → otel → browser → subscriptions → configCenter → memory → gateway → html → voice`. The endpoint returns the modules enabled by configuration:
 
 ```json
-{"rdb":true,"s3":true,"http":true,"otel":false,"browser":true,"subscriptions":true,"configCenter":true,"memory":true,"gateway":true,"html":true}
+{"rdb":true,"s3":true,"http":true,"otel":false,"browser":true,"subscriptions":true,"configCenter":true,"memory":true,"gateway":true,"html":true,"voice":true}
 ```
 
 | Request | Response |
@@ -124,7 +125,7 @@ The setting is stored as `hiddenSidebarPanels` in `dsh-toolkit.json` in the acti
 | `src/client/pins.ts` | Two-way sync between the shell sidebar's pin state and the stored set |
 | `src/client/section-icons.tsx` | Settings nav icons of Observability, Environment dependencies and Local logs (`settings.section.icon` slot, registered by section id) |
 | `src/typert.ts` | OTel typert manifest registered under the toolkit package name |
-| `build.mjs` | Host and client builds from the ten modules' sources; skill files load as text |
+| `build.mjs` | Host and client builds from the eleven modules' sources; skill files load as text |
 
 ## License
 
