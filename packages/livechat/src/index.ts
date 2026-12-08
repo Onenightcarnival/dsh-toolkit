@@ -13,13 +13,12 @@ import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { defaultCopy, normalizeCopy, PresetCopyError, readCopy, writeCopy, type PresetCopy } from './preset.ts'
 import {
-  LIVE_MODELS_API, LIVE_PRESET_API, LIVE_PRESET_ID, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TASK_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API,
-  MAX_TASK_INSTRUCTION, MAX_TASK_WAIT_MS,
-  type LiveFailure, type LiveFailureCode, type LiveModelsResponse, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveTaskResponse, type LiveToken, type LiveTranscriptResponse,
+  DEFAULT_SETTINGS, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_PRESET_API, LIVE_PRESET_ID, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API,
+  type QwenAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type LiveToken, type LiveTranscriptResponse,
 } from './protocol.ts'
+import { qwenAnswer, QwenError } from './qwen.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from './settings.ts'
-import { TaskError, TaskRunner, type TaskEvent } from './tasks.ts'
 import { TranscriptError, TranscriptStore } from './transcripts.ts'
 
 /** Stable cordis plugin name. */
@@ -32,9 +31,16 @@ export const inject = ['webServer']
 export interface Config {
   /** Master switch. Default true. */
   enabled?: boolean
-  /** Credential reference holding the provider key. Default: `GOOGLE_API_KEY`, then `GEMINI_API_KEY`. */
+  /** Gemini credential reference. Default: `GOOGLE_API_KEY`, then `GEMINI_API_KEY`. */
   apiKeyEnv?: string
-  /** Provider API root. Default `https://generativelanguage.googleapis.com`. */
+  /** Bailian credential reference. Default `DASHSCOPE_API_KEY`. */
+  qwenApiKeyEnv?: string
+  provider?: LiveSettings['provider']
+  /** Bailian workspace ID for the selected region. */
+  qwenWorkspace?: string
+  qwenRegion?: LiveSettings['qwenRegion']
+  qwenVoice?: string
+  /** Gemini API root. Default `https://generativelanguage.googleapis.com`. */
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
   dataDir?: string
@@ -48,20 +54,10 @@ export interface Config {
   presetName?: string
   /** Position of the agent preset in the mode selector. Default 5. */
   presetOrder?: number
-  /** Agent preset whose tools the live chat agent takes for tasks; `false` turns tasks off. Default `standard`. */
-  toolsPreset?: string | false
-  /** Initial provider route and model of tasks. Default: the session's model. */
-  taskProvider?: string
-  taskModel?: string
 }
 
 const DEFAULT_CREDENTIALS = ['GOOGLE_API_KEY', 'GEMINI_API_KEY'] as const
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com'
-const DEFAULT_SETTINGS: LiveSettings = { model: 'gemini-4-live', voice: 'Kore', instructions: '', taskProvider: '', taskModel: '' }
-const DEFAULT_TOOLS_PRESET = 'standard'
-/** Interval and count of the checks for the tools preset after start. */
-const TOOLS_PRESET_POLL_MS = 500
-const TOOLS_PRESET_POLLS = 60
 const DEFAULT_PRESET_ORDER = 5
 /** Request body limit of the transcript route. */
 const MAX_TRANSCRIPT_BODY_BYTES = 2 * 1024 * 1024
@@ -98,33 +94,21 @@ class RouteError extends Error {
 
 interface Services {
   get(name: 'connection'): { requestRejection?: (req: IncomingMessage) => number | undefined } | undefined
-  get(name: 'credentials'): { resolve(ref: string): Promise<{ value: string } | undefined> } | undefined
+  get(name: 'credentials'): {
+    resolve(ref: string): Promise<{ value: string } | undefined>
+    set(ref: string, value: string): Promise<void>
+  } | undefined
 }
 
 /** The agent preset registry surface this plugin uses. */
 interface PresetRegistry {
   register(definition: { id: string; name: string; description: string; order: number; plugins: readonly unknown[] }): Promise<() => Promise<void>>
-  /** Registered definitions by preset id: the registry's own record, read to take another preset's plugin rows. */
-  readonly definitions?: ReadonlyMap<string, { readonly config: { readonly plugins: readonly unknown[] }; readonly context: { readonly agentPresets?: PresetRegistry } }>
-}
-
-/** The session controller surface this plugin uses. */
-interface SessionController {
-  prompt(request: { requestId: string; sessionId: string; mode: 'queue'; content: Array<{ type: 'text'; text: string }> }, signal: AbortSignal): Promise<unknown>
-  cancel(request: { sessionId: string }): unknown
-  /** The session's live agent, resumed when cold. */
-  resolveAgent(sessionId: string): Promise<{ agent?: { model: { select(selection: { provider: string; model: string }): void } }; error?: { message?: string } }>
-  modelCatalog(): Promise<{
-    default: { provider: string; model: string }
-    groups: ReadonlyArray<{ id: string; name: string; models: ReadonlyArray<{ id: string; name: string }> }>
-  }>
 }
 
 function toRouteError(error: unknown): RouteError {
   if (error instanceof RouteError) return error
   if (error instanceof SettingsError || error instanceof TranscriptError || error instanceof PresetCopyError) return new RouteError(400, 'invalid', error.message)
-  if (error instanceof TaskError) return new RouteError(error.reason === 'busy' ? 409 : error.reason === 'unknown' ? 404 : 503, 'invalid', error.message)
-  if (error instanceof GeminiError) {
+  if (error instanceof GeminiError || error instanceof QwenError) {
     return error.status === undefined ? new RouteError(502, 'unreachable', error.message) : new RouteError(502, 'upstream', error.message)
   }
   return new RouteError(500, 'upstream', errorMessage(error))
@@ -134,11 +118,13 @@ function toRouteError(error: unknown): RouteError {
 function initialSettings(config: Config | undefined): LiveSettings {
   try {
     return normalizeSettings({
+      provider: config?.provider,
+      qwenWorkspace: config?.qwenWorkspace,
+      qwenRegion: config?.qwenRegion,
+      qwenVoice: config?.qwenVoice,
       model: config?.model,
       voice: config?.voice,
       instructions: config?.instructions,
-      taskProvider: config?.taskProvider,
-      taskModel: config?.taskModel,
     }, DEFAULT_SETTINGS)
   } catch {
     return DEFAULT_SETTINGS
@@ -148,31 +134,30 @@ function initialSettings(config: Config | undefined): LiveSettings {
 function applyImpl(ctx: Context, config?: Config): void {
   if (config?.enabled === false) return
   const services = ctx as unknown as Services
+  const qwenCredential = config?.qwenApiKeyEnv ?? 'DASHSCOPE_API_KEY'
+  const qwenCredentials = [qwenCredential]
   const credentials = config?.apiKeyEnv === undefined ? [...DEFAULT_CREDENTIALS] : [config.apiKeyEnv]
   const baseURL = (config?.baseURL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
   const dataDir = config?.dataDir ?? dshHomePath('livechat')
   const store = new SettingsStore(join(dataDir, 'settings.json'), initialSettings(config))
   const transcripts = new TranscriptStore(join(dataDir, 'transcripts'))
 
-  // The preset is registered again whenever its copy or its plugin rows change; registrations run one after another.
+  // The preset is registered again whenever its display text changes; registrations run one after another.
   const copyFile = join(dataDir, 'preset.json')
-  const toolsPreset = config?.toolsPreset ?? DEFAULT_TOOLS_PRESET
   let copy: PresetCopy = readCopy(copyFile) ?? defaultCopy(Intl.DateTimeFormat().resolvedOptions().locale)
   let registry: PresetRegistry | undefined
-  /** Plugin rows of the tools preset and the registry bound to that preset's context, which resolves the rows as declared. */
-  let tools: { readonly plugins: readonly unknown[]; readonly registry: PresetRegistry } | undefined
   let registered: Promise<(() => Promise<void>) | undefined> = Promise.resolve(undefined)
   const registerPreset = (): void => {
     registered = registered.then(async (dispose) => {
       await dispose?.()
       if (registry === undefined) return undefined
       try {
-        return await (tools?.registry ?? registry).register({
+        return await registry.register({
           id: LIVE_PRESET_ID,
           name: config?.presetName ?? copy.name,
           description: copy.description,
           order: config?.presetOrder ?? DEFAULT_PRESET_ORDER,
-          plugins: tools?.plugins ?? [],
+          plugins: [],
         })
       } catch (error) {
         ctx.logger.warn(`livechat: agent preset not registered: ${errorMessage(error)}`)
@@ -181,60 +166,17 @@ function applyImpl(ctx: Context, config?: Config): void {
     })
   }
   ctx.inject(['agentPresets'], (scope) => {
-    const current = (scope as unknown as { agentPresets: PresetRegistry }).agentPresets
-    registry = current
+    registry = (scope as unknown as { agentPresets: PresetRegistry }).agentPresets
     registerPreset()
-    // The tools preset registers on its own schedule: look for it until it appears, then register with its rows.
-    let polls = 0
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const adopt = (): void => {
-      timer = undefined
-      const source = toolsPreset === false ? undefined : current.definitions?.get(toolsPreset)
-      if (source !== undefined && source.config.plugins.length > 0) {
-        tools = { plugins: source.config.plugins, registry: source.context.agentPresets ?? current }
-        registerPreset()
-        return
-      }
-      polls += 1
-      if (toolsPreset !== false && polls < TOOLS_PRESET_POLLS) timer = setTimeout(adopt, TOOLS_PRESET_POLL_MS)
-      else if (toolsPreset !== false) ctx.logger.warn(`livechat: agent preset "${toolsPreset}" not found; tasks are off`)
-    }
-    adopt()
     scope.effect(() => () => {
-      if (timer !== undefined) clearTimeout(timer)
       registry = undefined
-      tools = undefined
       registerPreset()
     }, 'dsh-livechat: agent preset')
   })
 
-  // Tasks run as queued prompts of the live chat session and are followed through its events.
-  let controller: SessionController | undefined
-  const runner = new TaskRunner({
-    prompt: async (sessionId, requestId, text) => {
-      if (controller === undefined) throw new TaskError('unavailable', 'the session controller is not available')
-      await controller.prompt({ requestId, sessionId, mode: 'queue', content: [{ type: 'text', text }] }, new AbortController().signal)
-    },
-    cancel: (sessionId) => { controller?.cancel({ sessionId }) },
-    // The model is selected on the session's agent alone: the controller's own selection also saves it as the default of new sessions.
-    selectModel: async (sessionId, model) => {
-      const resolved = await controller?.resolveAgent(sessionId)
-      if (resolved?.agent === undefined) throw new TaskError('unavailable', resolved?.error?.message ?? 'the session agent is not available')
-      resolved.agent.model.select(model)
-    },
-    now: () => Date.now(),
-  })
-  ctx.inject(['sessionController'], (scope) => {
-    controller = (scope as unknown as { sessionController: SessionController }).sessionController
-    const events = scope as unknown as { on(name: 'session/event', listener: (session: { id: string }, event: TaskEvent) => void): () => void }
-    scope.effect(() => events.on('session/event', (session, event) => { runner.onEvent(session.id, event) }), 'dsh-livechat: task events')
-    scope.effect(() => () => { controller = undefined }, 'dsh-livechat: session controller')
-  })
-  const tasksAvailable = (): boolean => tools !== undefined && controller !== undefined
-
   /** Provider key from the first credential reference that resolves. */
-  const resolveKey = async (): Promise<string | undefined> => {
-    for (const reference of credentials) {
+  const resolveKey = async (references: readonly string[]): Promise<string | undefined> => {
+    for (const reference of references) {
       const resolved = await services.get('credentials')?.resolve(reference).catch(() => undefined)
       const value = resolved?.value ?? process.env[reference]
       if (value !== undefined && value !== '') return value
@@ -246,7 +188,7 @@ function applyImpl(ctx: Context, config?: Config): void {
   const guard = (req: IncomingMessage, ...methods: Array<'GET' | 'POST' | 'PUT' | 'DELETE'>): void => {
     if (!isLoopbackRequest(req)) throw new RouteError(403, 'invalid', 'forbidden: loopback-only')
     let status: number | undefined
-    try { status = services.get('connection')?.requestRejection?.(req) } catch { status = undefined }
+    try { status = services.get('connection')?.requestRejection?.(req) } catch { status = 403 }
     if (status !== undefined) throw new RouteError(status, 'invalid', status === 401 ? 'unauthorized: browser session required' : 'forbidden')
     if (!methods.includes(req.method as 'GET')) throw new RouteError(405, 'invalid', `method not allowed: ${String(req.method)}`)
   }
@@ -268,7 +210,13 @@ function applyImpl(ctx: Context, config?: Config): void {
 
   route(LIVE_STATUS_API, 'status', async (req): Promise<LiveStatus> => {
     guard(req, 'GET')
-    return { ok: true, configured: await resolveKey() !== undefined, credentials, tasks: tasksAvailable(), settings: store.get() }
+    const settings = store.get()
+    const [gemini, qwen] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials)])
+    const providers = {
+      gemini: { configured: gemini !== undefined, credentials },
+      qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
+    }
+    return { ok: true, ...providers[settings.provider], providers, settings }
   })
 
   route(LIVE_SETTINGS_API, 'settings', async (req): Promise<LiveSettingsResponse> => {
@@ -289,46 +237,38 @@ function applyImpl(ctx: Context, config?: Config): void {
 
   route(LIVE_TOKEN_API, 'token', async (req): Promise<LiveToken> => {
     guard(req, 'POST')
-    const key = await resolveKey()
+    const settings = store.get()
+    if (settings.provider !== 'gemini') throw new RouteError(409, 'invalid', 'Gemini Live is not selected')
+    const key = await resolveKey(credentials)
     if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${credentials.join(' / ')} is not set`)
     const created = await createToken(fetch, baseURL, key, Date.now())
-    return { ok: true, url: socketURL(baseURL, created.token), setup: setupMessage(store.get(), tasksAvailable()), expiresAt: created.expiresAt }
+    return { ok: true, url: socketURL(baseURL, created.token), setup: setupMessage(settings), expiresAt: created.expiresAt }
   })
 
-  route(LIVE_MODELS_API, 'models', async (req): Promise<LiveModelsResponse> => {
-    guard(req, 'GET')
-    if (controller === undefined) throw new TaskError('unavailable', 'the session controller is not available')
-    const catalog = await controller.modelCatalog()
-    return {
-      ok: true,
-      default: { provider: catalog.default.provider, model: catalog.default.model },
-      groups: catalog.groups.map(group => ({ id: group.id, name: group.name, models: group.models.map(model => ({ id: model.id, name: model.name })) })),
+  route(LIVE_QWEN_KEY_API, 'qwen key', async (req): Promise<{ ok: true }> => {
+    guard(req, 'PUT')
+    const value = (await readJsonBody(req))?.key
+    const key = typeof value === 'string' ? value.trim() : ''
+    if (!/^[!-~]{1,4096}$/.test(key)) throw new RouteError(400, 'invalid', 'invalid Bailian API key')
+    const provider = services.get('credentials')
+    if (!provider) throw new RouteError(503, 'unconfigured', 'host credential service unavailable')
+    try {
+      await provider.set(qwenCredential, key)
+    } catch {
+      throw new RouteError(500, 'upstream', 'could not write the Bailian API key to the host credential store')
     }
+    return { ok: true }
   })
 
-  route(LIVE_TASK_API, 'task', async (req): Promise<LiveTaskResponse> => {
-    guard(req, 'GET', 'POST', 'DELETE')
-    const query = new URL(req.url ?? '', 'http://localhost').searchParams
-    if (req.method === 'DELETE') return { ok: true, task: runner.cancel(query.get('id')) }
-    if (req.method === 'GET') {
-      const wait = Math.min(Math.max(Number(query.get('wait')) || 0, 0), MAX_TASK_WAIT_MS)
-      const task = await runner.wait(query.get('id'), wait, (ms, wake) => {
-        const timer = setTimeout(wake, ms)
-        return () => { clearTimeout(timer) }
-      })
-      return { ok: true, task }
-    }
-    if (!tasksAvailable()) throw new TaskError('unavailable', 'tasks are not available in this composition')
-    const body = await readJsonBody(req)
-    const session = body?.session
-    const instruction = body?.instruction
-    if (typeof session !== 'string' || session === '' || session.length > 200) throw new RouteError(400, 'invalid', 'session must be a session id')
-    if (typeof instruction !== 'string' || instruction.trim() === '' || instruction.length > MAX_TASK_INSTRUCTION) {
-      throw new RouteError(400, 'invalid', `instruction must be 1 to ${String(MAX_TASK_INSTRUCTION)} characters`)
-    }
-    const { taskProvider, taskModel } = store.get()
-    const model = taskProvider === '' ? undefined : { provider: taskProvider, model: taskModel }
-    return { ok: true, task: await runner.start(session, instruction.trim(), model) }
+  route(LIVE_QWEN_SDP_API, 'qwen sdp', async (req): Promise<QwenAnswer> => {
+    guard(req, 'POST')
+    const settings = store.get()
+    if (settings.provider !== 'qwen') throw new RouteError(409, 'invalid', 'Qwen is not selected')
+    const offer = (await readJsonBody(req))?.sdp
+    if (typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
+    const key = await resolveKey(qwenCredentials)
+    if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${qwenCredentials.join(' / ')} is not set`)
+    return await qwenAnswer(fetch, key, settings, offer)
   })
 
   route(LIVE_TRANSCRIPT_API, 'transcript', async (req): Promise<LiveTranscriptResponse> => {

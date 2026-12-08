@@ -51,12 +51,6 @@ export function LiveComposer({ matched, t, controller }: LiveComposerProps): Rea
           ))}
         </div>
       )}
-      {active && state.task !== undefined && (
-        <div className="dsh-livechat-task" role="status">
-          <span className="dsh-livechat-task-text" title={state.task.instruction}>{t('task.running', { instruction: state.task.instruction })}</span>
-          <button type="button" onClick={() => { controller.cancelTask() }}>{t('task.cancel')}</button>
-        </div>
-      )}
       <div className="dsh-livechat-bar">
         <span className="dsh-livechat-status" role="status" data-error={!active && state.error !== undefined}>
           {active && <span className="dsh-livechat-dot" />}

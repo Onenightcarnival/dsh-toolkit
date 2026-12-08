@@ -69,8 +69,6 @@ function harness(ticket: (count: number) => Ticket | Error = count => ({
       onInterrupted: () => { log.push('interrupted') },
       onTranscript: (role, text) => { log.push(`${role}:${text}`) },
       onTurnComplete: () => { log.push('turn-complete') },
-      onToolCall: (call) => { log.push(`call:${call.id}:${call.name}:${JSON.stringify(call.args)}`) },
-      onToolCancel: (ids) => { log.push(`cancel:${ids.join(',')}`) },
     }),
     settle: async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve() },
     goLive: async () => {
@@ -197,26 +195,4 @@ test('stop closes the socket once and silences later events', async () => {
   h.session.sendAudio(Uint8Array.of(1, 2))
   assert.equal(socket.sent.length, 1)
   assert.deepEqual(h.log, ['connecting', 'live', 'closed'])
-})
-
-test('function calls and their cancellation reach the call, and responses and text go out when live', async () => {
-  const h = harness()
-  h.session.start()
-  await h.settle()
-  assert.equal(h.session.respond({ id: 'c0', name: 'run_task' }, {}), false)
-  assert.equal(h.session.sendText('early'), false)
-  const socket = await h.goLive()
-  assert.equal(h.session.connection, 1)
-  socket.receive({ toolCall: { functionCalls: [{ id: 'c1', name: 'run_task', args: { instruction: '列出文件' } }, { name: 'no id' }, { id: 'c2', name: 'task_status' }] } })
-  socket.receive({ toolCallCancellation: { ids: ['c1', 7] } })
-  assert.deepEqual(h.log.slice(2), ['call:c1:run_task:{"instruction":"列出文件"}', 'call:c2:task_status:{}', 'cancel:c1'])
-  assert.equal(h.session.respond({ id: 'c2', name: 'task_status' }, { state: 'running' }), true)
-  assert.equal(h.session.sendText('结果'), true)
-  assert.deepEqual(socket.sent.slice(1), [
-    { toolResponse: { functionResponses: [{ id: 'c2', name: 'task_status', response: { state: 'running' } }] } },
-    { realtimeInput: { text: '结果' } },
-  ])
-  socket.receive({ goAway: {} })
-  await h.goLive()
-  assert.equal(h.session.connection, 2)
 })

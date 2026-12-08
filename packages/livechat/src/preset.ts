@@ -47,8 +47,8 @@ export function normalizeCopy(input: unknown): PresetCopy {
  */
 export function defaultCopy(locale: string): PresetCopy {
   return locale.toLowerCase().startsWith('zh')
-    ? { name: '实时对话', description: '与 Gemini Live 的全双工语音通话：边听边说，可随时打断。' }
-    : { name: 'Live chat', description: 'A full-duplex voice call with Gemini Live: it listens while it speaks and can be interrupted.' }
+    ? { name: '实时对话', description: '全双工语音通话，模型回答时也可以开口打断。' }
+    : { name: 'Live chat', description: 'Speak with a voice model and interrupt it while it answers.' }
 }
 
 /**

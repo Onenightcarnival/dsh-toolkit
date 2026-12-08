@@ -45,17 +45,6 @@ export interface LiveSessionDeps {
   onTranscript(role: 'user' | 'model', text: string): void
   /** The model finished its turn. */
   onTurnComplete(): void
-  /** The model called a declared function. */
-  onToolCall(call: ToolCall): void
-  /** The model withdrew function calls it no longer waits for. */
-  onToolCancel(ids: readonly string[]): void
-}
-
-/** One function call of the model. */
-export interface ToolCall {
-  readonly id: string
-  readonly name: string
-  readonly args: Readonly<Record<string, unknown>>
 }
 
 /** Sample rate of microphone audio sent to the model. */
@@ -81,8 +70,6 @@ interface ServerMessage {
   serverContent?: ServerContent
   sessionResumptionUpdate?: { newHandle?: unknown; resumable?: unknown }
   goAway?: unknown
-  toolCall?: { functionCalls?: Array<{ id?: unknown; name?: unknown; args?: unknown }> }
-  toolCallCancellation?: { ids?: unknown }
 }
 
 function sampleRateOf(mimeType: unknown): number {
@@ -121,7 +108,6 @@ export class LiveSession {
   private everLive = false
   private stopped = false
   private reconnects = 0
-  private connections = 0
 
   constructor(deps: LiveSessionDeps) {
     this.deps = deps
@@ -150,34 +136,6 @@ export class LiveSession {
   sendAudio(pcm: Uint8Array): void {
     if (!this.ready) return
     this.socket?.send(JSON.stringify({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: INPUT_MIME } } }))
-  }
-
-  /** Number of connections that went live; a function call belongs to the connection it arrived on. */
-  get connection(): number {
-    return this.connections
-  }
-
-  /**
-   * Answer a function call.
-   * @param call - the call being answered.
-   * @param response - result object handed to the model.
-   * @returns false while the connection is not live.
-   */
-  respond(call: Pick<ToolCall, 'id' | 'name'>, response: Record<string, unknown>): boolean {
-    if (!this.ready || this.socket === undefined) return false
-    this.socket.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response }] } }))
-    return true
-  }
-
-  /**
-   * Send text to the model as user input.
-   * @param text - the text.
-   * @returns false while the connection is not live.
-   */
-  sendText(text: string): boolean {
-    if (!this.ready || this.socket === undefined) return false
-    this.socket.send(JSON.stringify({ realtimeInput: { text } }))
-    return true
   }
 
   /** Tell the model the microphone stream paused, so it flushes what it buffered. */
@@ -240,20 +198,12 @@ export class LiveSession {
       this.ready = true
       this.everLive = true
       this.reconnects = 0
-      this.connections += 1
       this.deps.onState('live')
     }
     const update = message.sessionResumptionUpdate
     if (update?.resumable === true && typeof update.newHandle === 'string' && update.newHandle !== '') this.handle = update.newHandle
     const content = message.serverContent
     if (content !== undefined) this.receiveContent(content)
-    for (const call of message.toolCall?.functionCalls ?? []) {
-      if (typeof call.id !== 'string' || typeof call.name !== 'string') continue
-      const args = typeof call.args === 'object' && call.args !== null ? call.args as Record<string, unknown> : {}
-      this.deps.onToolCall({ id: call.id, name: call.name, args })
-    }
-    const cancelled = message.toolCallCancellation?.ids
-    if (Array.isArray(cancelled)) this.deps.onToolCancel(cancelled.filter((id): id is string => typeof id === 'string'))
     if (message.goAway !== undefined) this.resume()
   }
 

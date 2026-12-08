@@ -4,15 +4,19 @@
 export const LIVE_STATUS_API = '/api/dsh-livechat/status'
 /** `POST`: a short-lived provider token, the socket URL and the setup message of one call. */
 export const LIVE_TOKEN_API = '/api/dsh-livechat/token'
+/** `POST` a WebRTC offer for a Qwen call. */
+export const LIVE_QWEN_SDP_API = '/api/dsh-livechat/qwen/sdp'
+/** `PUT` a replacement API key into the host's configured Bailian credential reference. */
+export const LIVE_QWEN_KEY_API = '/api/dsh-livechat/qwen/key'
+export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
+export type VoiceProvider = 'gemini' | 'qwen'
+export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
+
 /** `GET`: the settings. `PUT` settings fields: the stored settings. */
 export const LIVE_SETTINGS_API = '/api/dsh-livechat/settings'
 /** `GET ?session=<id>`: the stored transcript of one session. `POST` `{ session, entries }`: append entries. `DELETE ?session=<id>`: remove it. */
 export const LIVE_TRANSCRIPT_API = '/api/dsh-livechat/transcript'
 
-/** `POST` `{ session, instruction }`: start a task. `GET ?id=<id>&wait=<ms>`: its state, held until it settles or the wait elapses. `DELETE ?id=<id>`: cancel it. */
-export const LIVE_TASK_API = '/api/dsh-livechat/task'
-/** `GET`: the configured chat models a task can run on. */
-export const LIVE_MODELS_API = '/api/dsh-livechat/models'
 /** `PUT` `{ name, description }`: the preset's display copy in the interface language. */
 export const LIVE_PRESET_API = '/api/dsh-livechat/preset'
 
@@ -24,10 +28,6 @@ export const MAX_INSTRUCTIONS_CHARS = 8000
 /** Transcript entries one append accepts and one read returns. */
 export const MAX_TRANSCRIPT_BATCH = 200
 export const MAX_TRANSCRIPT_READ = 1000
-/** Longest task instruction, in characters. */
-export const MAX_TASK_INSTRUCTION = 8000
-/** Longest hold of one task read, in milliseconds. */
-export const MAX_TASK_WAIT_MS = 25_000
 /** Longest text of one transcript entry, in characters. */
 export const MAX_TRANSCRIPT_TEXT = 20_000
 
@@ -45,16 +45,27 @@ export interface LiveFailure {
 
 /** Runtime settings, stored in the settings file and edited on the settings page. */
 export interface LiveSettings {
-  /** Live model code, without the `models/` prefix. */
+  readonly provider: VoiceProvider
+  readonly qwenWorkspace: string
+  readonly qwenRegion: QwenRegion
+  readonly qwenVoice: string
+  /** Gemini Live model code, without the `models/` prefix. */
   readonly model: string
   /** Prebuilt voice name. */
   readonly voice: string
   /** System instruction appended to the built-in one; empty for none. */
   readonly instructions: string
-  /** Provider route of the model tasks run on; empty with `taskModel` to keep the session's model. */
-  readonly taskProvider: string
-  /** Model tasks run on, within `taskProvider`. */
-  readonly taskModel: string
+}
+
+export const DEFAULT_SETTINGS: LiveSettings = {
+  provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
+  qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
+}
+
+export interface QwenAnswer {
+  readonly ok: true
+  readonly sdp: string
+  readonly setup: Record<string, unknown>
 }
 
 export interface LiveStatus {
@@ -63,8 +74,7 @@ export interface LiveStatus {
   readonly configured: boolean
   /** Credential references the key is read from, in lookup order. */
   readonly credentials: readonly string[]
-  /** Whether the live model can hand tasks to the session's agent. */
-  readonly tasks: boolean
+  readonly providers: Record<VoiceProvider, { configured: boolean; credentials: readonly string[] }>
   readonly settings: LiveSettings
 }
 
@@ -97,40 +107,4 @@ export interface TranscriptEntry {
 export interface LiveTranscriptResponse {
   readonly ok: true
   readonly entries: readonly TranscriptEntry[]
-}
-
-/** `running`: the agent works. `done`: it finished. `failed`: it stopped with an error. `cancelled`: its turn was cancelled. */
-export type LiveTaskState = 'running' | 'done' | 'failed' | 'cancelled'
-
-/** One task handed to the session's agent. */
-export interface LiveTask {
-  readonly id: string
-  readonly session: string
-  readonly instruction: string
-  readonly state: LiveTaskState
-  /** Latest assistant text of the task's turn, at most 6000 characters; the result once done. */
-  readonly output: string
-  /** Failure reason; present when `failed`. */
-  readonly error?: string
-  readonly startedAt: number
-  readonly endedAt?: number
-}
-
-export interface LiveTaskResponse {
-  readonly ok: true
-  readonly task: LiveTask
-}
-
-export interface LiveModelGroup {
-  /** Provider route id. */
-  readonly id: string
-  readonly name: string
-  readonly models: ReadonlyArray<{ readonly id: string; readonly name: string }>
-}
-
-export interface LiveModelsResponse {
-  readonly ok: true
-  /** Model a session runs on when none is selected. */
-  readonly default: { readonly provider: string; readonly model: string }
-  readonly groups: readonly LiveModelGroup[]
 }

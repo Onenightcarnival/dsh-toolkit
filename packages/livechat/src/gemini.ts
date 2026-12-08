@@ -3,6 +3,7 @@
  * message of a call. The browser opens the socket with the token; the key
  * stays in the host.
  */
+import { liveInstructions } from './instructions.ts'
 import type { LiveSettings } from './protocol.ts'
 
 /** A provider refusal (`status` set) or a transport failure (`status` absent). */
@@ -24,38 +25,6 @@ const TOKEN_LIFETIME_MS = 30 * 60 * 1000
 const TOKEN_START_WINDOW_MS = 2 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 20_000
 const SOCKET_PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained'
-
-/** Built-in system instruction of a live chat. */
-const BASE_INSTRUCTIONS = [
-  'You are in a live voice conversation inside DeepSeek Harness, a desktop AI workspace.',
-  'Speak naturally and briefly, in the language the user speaks.',
-].join(' ')
-/** Appended when no agent is available to take tasks. */
-const NO_TASK_INSTRUCTIONS = 'You cannot run tools, read files or see the screen in this conversation; say so when asked to.'
-/** Appended when the session's agent takes tasks. */
-const TASK_INSTRUCTIONS = [
-  'A coding agent works in this session\'s workspace: it reads and edits files, runs commands, searches and uses the workspace\'s tools.',
-  'When the user asks for anything that needs the workspace, files, commands or current information, call run_task with a complete, self-contained instruction in the user\'s language; include every detail the user gave, because the agent hears nothing else.',
-  'Tell the user briefly that the work has started and keep talking with them; the result arrives later as the function response. When it arrives, summarize it aloud in a few sentences instead of reading it out.',
-  'One task runs at a time. Call task_status when the user asks about progress and cancel_task when they ask to stop.',
-  'The user may need to approve an action on screen; if a task seems to wait, remind them to look at the window.',
-].join(' ')
-
-/** Functions of the live model when the session's agent takes tasks. */
-export const TASK_FUNCTIONS = [
-  {
-    name: 'run_task',
-    description: 'Hand a task to the coding agent of this session. Returns the agent\'s final answer when the task ends.',
-    parameters: {
-      type: 'OBJECT',
-      properties: { instruction: { type: 'STRING', description: 'Complete, self-contained instruction for the agent.' } },
-      required: ['instruction'],
-    },
-    behavior: 'NON_BLOCKING',
-  },
-  { name: 'task_status', description: 'State of the task the agent is working on, with its latest text.', behavior: 'BLOCKING' },
-  { name: 'cancel_task', description: 'Cancel the task the agent is working on.', behavior: 'BLOCKING' },
-] as const
 
 export interface CreatedToken {
   /** Token value, used as the `access_token` of the socket URL. */
@@ -125,12 +94,9 @@ export function socketURL(baseURL: string, token: string): string {
  * First message of a call: audio replies in the configured voice, transcripts
  * of both sides, a sliding context window and resumable sessions.
  * @param settings - model, voice and extra instructions.
- * @param tasks - whether the session's agent takes tasks; declares the task functions.
  * @returns the `{ setup }` message without a resumption handle.
  */
-export function setupMessage(settings: LiveSettings, tasks: boolean): Record<string, unknown> {
-  const builtIn = `${BASE_INSTRUCTIONS} ${tasks ? TASK_INSTRUCTIONS : NO_TASK_INSTRUCTIONS}`
-  const instructions = settings.instructions === '' ? builtIn : `${builtIn}\n\n${settings.instructions}`
+export function setupMessage(settings: LiveSettings): Record<string, unknown> {
   return {
     setup: {
       model: `models/${settings.model}`,
@@ -138,8 +104,7 @@ export function setupMessage(settings: LiveSettings, tasks: boolean): Record<str
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.voice } } },
       },
-      systemInstruction: { parts: [{ text: instructions }] },
-      ...(tasks ? { tools: [{ functionDeclarations: TASK_FUNCTIONS }] } : {}),
+      systemInstruction: { parts: [{ text: liveInstructions(settings) }] },
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },

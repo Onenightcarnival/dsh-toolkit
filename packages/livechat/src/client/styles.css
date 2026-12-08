@@ -5,9 +5,6 @@
 .dsh-livechat-role { display: inline-block; min-width: 3.4em; margin-right: 8px; font-size: 12px; opacity: 0.62; }
 .dsh-livechat-entry[data-role='model'] .dsh-livechat-role { color: var(--dsw-alias-label-accent, #4d6bfe); opacity: 1; }
 .dsh-livechat-mark { margin-left: 6px; font-size: 12px; opacity: 0.55; }
-.dsh-livechat-task { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 9px; background: rgba(127, 127, 127, 0.12); font-size: 13px; }
-.dsh-livechat-task-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dsh-livechat-task button { padding: 4px 10px; font-size: 12px; }
 .dsh-livechat-bar { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .dsh-livechat-status { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; opacity: 0.8; }
 .dsh-livechat-status[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; white-space: normal; }
@@ -31,7 +28,7 @@
 .dsh-livechat-settings { max-width: 760px; color: inherit; }
 .dsh-livechat-settings h3 { margin: 0; font-size: 18px; }
 .dsh-livechat-settings-intro { margin: 6px 0 16px; font-size: 13px; line-height: 1.5; opacity: 0.76; }
-.dsh-livechat-settings-card { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent); }
+.dsh-livechat-settings-card { min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent); }
 .dsh-livechat-settings-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 6px 16px; font-size: 13px; }
 .dsh-livechat-settings-row[data-top='true'] { align-items: start; }
 .dsh-livechat-settings-hint { grid-column: 2; font-size: 12px; opacity: 0.7; line-height: 1.5; }
@@ -40,7 +37,7 @@
 .dsh-livechat-settings-actions { display: flex; align-items: center; gap: 12px; }
 .dsh-livechat-settings button { padding: 7px 14px; border: 0; border-radius: 7px; background: var(--dsw-alias-button-primary-fill, #2d6cdf); color: var(--dsw-alias-label-primary-foreground, #fff); font-size: 13px; cursor: pointer; }
 .dsh-livechat-settings button:disabled { opacity: 0.5; cursor: default; }
-.dsh-livechat-settings-state { display: inline-flex; align-items: center; gap: 7px; }
+.dsh-livechat-settings-state { grid-column: 2; display: inline-flex; align-items: center; gap: 7px; }
 .dsh-livechat-settings-dot { width: 8px; height: 8px; border-radius: 99px; background: #f07171; flex: none; }
 .dsh-livechat-settings-dot[data-ready='true'] { background: #32c56c; }
 .dsh-livechat-settings-message { font-size: 12px; opacity: 0.76; }

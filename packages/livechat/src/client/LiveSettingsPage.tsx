@@ -1,7 +1,7 @@
-/** Settings section of live chat: key state, model, voice, extra instructions and the model of tasks. */
+/** Settings section of live chat: key state, model, voice and extra instructions. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { MAX_INSTRUCTIONS_CHARS, type LiveModelsResponse, type LiveSettings, type LiveStatus } from '../protocol.ts'
+import { DEFAULT_SETTINGS, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, type LiveSettings, type LiveStatus } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -9,9 +9,6 @@ export interface LiveSettingsPageProps {
   readonly t: Translate
   readonly api: LiveApi
 }
-
-/** Separator of provider and model in a task model option value. */
-const MODEL_SEPARATOR = '\n'
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -21,9 +18,12 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const [status, setStatus] = useState<LiveStatus>()
   const [draft, setDraft] = useState<LiveSettings>()
   const [note, setNote] = useState<{ readonly text: string; readonly error: boolean }>()
+  const [qwenKey, setQwenKey] = useState('')
   const [saving, setSaving] = useState(false)
-  const [models, setModels] = useState<LiveModelsResponse>()
-  const taskId = useId()
+  const providerId = useId()
+  const regionId = useId()
+  const workspaceId = useId()
+  const qwenKeyId = useId()
   const modelId = useId()
   const voiceId = useId()
   const instructionsId = useId()
@@ -35,10 +35,6 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
       setStatus(next)
       setDraft(next.settings)
     }, (error: unknown) => { if (active) setNote({ text: t('settings.load.failed', { detail: message(error) }), error: true }) })
-    api.models().then(
-      (next) => { if (active) setModels(next) },
-      (error: unknown) => { if (active) setNote({ text: t('settings.task.failed', { detail: message(error) }), error: true }) },
-    )
     return () => { active = false }
   }, [api, t])
 
@@ -53,11 +49,19 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
 
   const save = async (): Promise<void> => {
     setSaving(true)
+    let keySaved = false
     try {
+      if (draft.provider === 'qwen' && qwenKey.trim()) {
+        await api.saveQwenKey(qwenKey.trim())
+        keySaved = true
+        setQwenKey('')
+        setStatus({ ...status, configured: status.settings.provider === 'qwen' || status.configured,
+          providers: { ...status.providers, qwen: { ...status.providers.qwen, configured: true } } })
+      }
       setDraft(await api.saveSettings(draft))
       setNote({ text: t('settings.saved'), error: false })
     } catch (error) {
-      setNote({ text: t('settings.save.failed', { detail: message(error) }), error: true })
+      setNote({ text: t(keySaved ? 'settings.key.saved.settings.failed' : 'settings.save.failed', { detail: message(error) }), error: true })
     } finally {
       setSaving(false)
     }
@@ -67,33 +71,54 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
     setNote(undefined)
   }
 
-  const taskValue = draft.taskProvider === '' ? '' : `${draft.taskProvider}${MODEL_SEPARATOR}${draft.taskModel}`
-  const listed = models?.groups.some(group => group.id === draft.taskProvider && group.models.some(model => model.id === draft.taskModel)) === true
-  const selectTask = (value: string): void => {
-    const [taskProvider = '', taskModel = ''] = value.split(MODEL_SEPARATOR)
-    edit({ taskProvider, taskModel })
-  }
+  const qwen = draft.provider === 'qwen'
+  const key = status.providers[draft.provider]
+  const voice = qwen ? draft.qwenVoice : draft.voice
 
   return (
     <section className="dsh-livechat-settings">
       <h3>{t('settings.title')}</h3>
       <p className="dsh-livechat-settings-intro">{t('settings.intro')}</p>
-      <div className="dsh-livechat-settings-card">
+      <fieldset disabled={saving} className="dsh-livechat-settings-card">
         <div className="dsh-livechat-settings-row">
-          <span>{t('settings.key')}</span>
+          <label htmlFor={providerId}>{t('settings.provider')}</label>
+          <select id={providerId} value={draft.provider} onChange={(event) => { setQwenKey(''); edit({ provider: event.target.value === 'qwen' ? 'qwen' : 'gemini' }) }}>
+            <option value="gemini">Google Gemini Live</option>
+            <option value="qwen">{t('settings.qwen')}</option>
+          </select>
+        </div>
+        {qwen && <>
+          <div className="dsh-livechat-settings-row">
+            <label htmlFor={regionId}>{t('settings.region')}</label>
+            <select id={regionId} value={draft.qwenRegion} onChange={(event) => { edit({ qwenRegion: event.target.value === 'cn-beijing' ? 'cn-beijing' : 'ap-southeast-1' }) }}>
+              <option value="cn-beijing">{t('settings.beijing')}</option>
+              <option value="ap-southeast-1">{t('settings.singapore')}</option>
+            </select>
+          </div>
+          <div className="dsh-livechat-settings-row">
+            <label htmlFor={workspaceId}>{t('settings.workspace')}</label>
+            <input id={workspaceId} value={draft.qwenWorkspace} spellCheck={false} onChange={(event) => { edit({ qwenWorkspace: event.target.value.trim() }) }} />
+          </div>
+        </>}
+        <div className="dsh-livechat-settings-row">
+          {qwen ? <label htmlFor={qwenKeyId}>{t('settings.qwen.key')}</label> : <span>{t('settings.key')}</span>}
+          {qwen && <input id={qwenKeyId} type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
+            value={qwenKey} aria-describedby={`${qwenKeyId}-hint`}
+            onChange={(event) => { setQwenKey(event.target.value); setNote(undefined) }} />}
+          {qwen && <span id={`${qwenKeyId}-hint`} className="dsh-livechat-settings-hint">{t('settings.qwen.key.hint', { ref: key.credentials.join(' / ') })}</span>}
           <span className="dsh-livechat-settings-state" role="status">
-            <span className="dsh-livechat-settings-dot" data-ready={status.configured} />
-            {status.configured ? t('settings.key.ready') : t('settings.key.missing', { credentials: status.credentials.join(' / ') })}
+            <span className="dsh-livechat-settings-dot" data-ready={key.configured} />
+            {key.configured ? t('settings.key.ready') : t('settings.key.missing', { credentials: key.credentials.join(' / ') })}
           </span>
         </div>
         <div className="dsh-livechat-settings-row">
           <label htmlFor={modelId}>{t('settings.model')}</label>
-          <input id={modelId} value={draft.model} spellCheck={false} onChange={(event) => { edit({ model: event.target.value.trim() }) }} />
+          <input id={modelId} value={qwen ? QWEN_MODEL : draft.model} readOnly={qwen} spellCheck={false} onChange={(event) => { edit({ model: event.target.value.trim() }) }} />
         </div>
         <div className="dsh-livechat-settings-row">
           <label htmlFor={voiceId}>{t('settings.voice')}</label>
-          <input id={voiceId} value={draft.voice} spellCheck={false} onChange={(event) => { edit({ voice: event.target.value.trim() }) }} />
-          <span className="dsh-livechat-settings-hint">{t('settings.voice.hint')}</span>
+          <input id={voiceId} value={voice} spellCheck={false} onChange={(event) => { edit({ [qwen ? 'qwenVoice' : 'voice']: event.target.value.trim() }) }} />
+          <span className="dsh-livechat-settings-hint">{qwen ? t('settings.qwen.voice.hint', { voice: DEFAULT_SETTINGS.qwenVoice }) : t('settings.voice.hint')}</span>
         </div>
         <div className="dsh-livechat-settings-row" data-top="true">
           <label htmlFor={instructionsId}>{t('settings.instructions')}</label>
@@ -105,28 +130,11 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           />
           <span className="dsh-livechat-settings-hint">{t('settings.instructions.hint')}</span>
         </div>
-        <div className="dsh-livechat-settings-row">
-          <label htmlFor={taskId}>{t('settings.task')}</label>
-          <select id={taskId} value={taskValue} disabled={!status.tasks} onChange={(event) => { selectTask(event.target.value) }}>
-            <option value="">
-              {t('settings.task.default', { model: models === undefined ? '…' : `${models.default.provider} / ${models.default.model}` })}
-            </option>
-            {taskValue !== '' && !listed && <option value={taskValue}>{`${draft.taskProvider} / ${draft.taskModel}`}</option>}
-            {models?.groups.map(group => (
-              <optgroup key={group.id} label={group.name}>
-                {group.models.map(model => (
-                  <option key={model.id} value={`${group.id}${MODEL_SEPARATOR}${model.id}`}>{model.name}</option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <span className="dsh-livechat-settings-hint">{t(status.tasks ? 'settings.task.hint' : 'settings.task.off')}</span>
-        </div>
         <div className="dsh-livechat-settings-actions">
-          <button type="button" disabled={saving || draft.model === '' || draft.voice === ''} onClick={() => { void save() }}>{t('settings.save')}</button>
+          <button type="button" disabled={saving || draft.model === '' || voice === '' || (qwen && !draft.qwenWorkspace)} onClick={() => { void save() }}>{t('settings.save')}</button>
           <span className="dsh-livechat-settings-message" role="status" data-error={note?.error === true}>{note?.text ?? ''}</span>
         </div>
-      </div>
+      </fieldset>
     </section>
   )
 }

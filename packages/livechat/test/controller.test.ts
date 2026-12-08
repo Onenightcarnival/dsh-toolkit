@@ -2,14 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { CaptureOptions } from '../../voice/src/client/capture.ts'
 import { LiveController, type LiveDeps, type SessionEvents, type SessionLike } from '../src/client/controller.ts'
-import type { LiveStatus, LiveTask, TranscriptEntry } from '../src/protocol.ts'
+import { DEFAULT_SETTINGS, type LiveStatus, type TranscriptEntry } from '../src/protocol.ts'
 
 const STATUS: LiveStatus = {
   ok: true,
   configured: true,
   credentials: ['GOOGLE_API_KEY'],
-  tasks: true,
-  settings: { model: 'm', voice: 'v', instructions: '', taskProvider: '', taskModel: '' },
+  providers: { gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] } },
+  settings: DEFAULT_SETTINGS,
 }
 
 type Events = SessionEvents
@@ -20,10 +20,6 @@ interface Harness {
   stored: Array<{ session: string; entries: readonly TranscriptEntry[] }>
   player: { playing: boolean; idle?: () => void }
   timers: Array<() => void>
-  /** Session double: connection counter and what was sent to the model. */
-  link: { connection: number; live: boolean }
-  /** Tasks by id, settled by the test. */
-  tasks: Map<string, LiveTask>
   shown: { value: boolean }
   /** Events of the latest session. */
   events(): Events
@@ -37,8 +33,6 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
   const stored: Harness['stored'] = []
   const player: Harness['player'] = { playing: false }
   const timers: Array<() => void> = []
-  const link = { connection: 1, live: true }
-  const tasks = new Map<string, LiveTask>()
   const shown = { value: false }
   let capture: CaptureOptions | undefined
   let events: Events | undefined
@@ -66,40 +60,16 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
     createSession: (next): SessionLike => {
       events = next
       return {
-        get connection() { return link.connection },
         start: () => { log.push('session.start') },
         stop: () => { log.push('session.stop') },
         sendAudio: (pcm) => { log.push(`send:${String(pcm.length)}`) },
         pauseAudio: () => { log.push('pause') },
-        respond: (call, response) => {
-          log.push(`respond:${call.id}:${JSON.stringify(response)}`)
-          return link.live
-        },
-        sendText: (text) => {
-          log.push(`text:${text}`)
-          return link.live
-        },
       }
     },
     status: async () => STATUS,
     transcript: async () => [],
     appendTranscript: async (session, entries) => { stored.push({ session, entries }) },
     clearTranscript: async (session) => { log.push(`clear:${session}`) },
-    startTask: async (session, instruction) => {
-      const task: LiveTask = { id: `t${String(tasks.size + 1)}`, session, instruction, state: 'running', output: '', startedAt: 0 }
-      tasks.set(task.id, task)
-      log.push(`task.start:${instruction}`)
-      return task
-    },
-    readTask: async (id) => {
-      const task = tasks.get(id)
-      if (task === undefined) throw new Error('unknown task')
-      return task
-    },
-    cancelTask: async (id) => {
-      log.push(`task.cancel:${id}`)
-      return tasks.get(id) as LiveTask
-    },
     isShown: () => shown.value,
     now: () => clock++,
     later: (_ms, run) => {
@@ -109,7 +79,7 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
     ...overrides,
   })
   return {
-    controller, log, stored, player, timers, link, tasks, shown,
+    controller, log, stored, player, timers, shown,
     events: () => {
       assert.ok(events)
       return events
@@ -297,84 +267,6 @@ test('clearing removes the stored and shown transcript, except during that sessi
   await h.controller.clear('s1')
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1, [])
   assert.deepEqual(h.log.filter(entry => entry.startsWith('clear')), ['clear:s1'])
-})
-
-test('run_task starts a task, shows it and answers the call when the task settles', async () => {
-  const h = await live()
-  h.log.length = 0
-  h.events().onToolCall({ id: 'c1', name: 'run_task', args: { instruction: ' 列出文件 ' } })
-  await h.settle()
-  assert.deepEqual(h.controller.getSnapshot().task, { id: 't1', instruction: '列出文件' })
-  h.events().onToolCall({ id: 'c2', name: 'task_status', args: {} })
-  await h.settle()
-  h.tasks.set('t1', { ...h.tasks.get('t1') as LiveTask, state: 'done', output: '共 3 个文件。' })
-  await h.settle()
-  assert.equal(h.controller.getSnapshot().task, undefined)
-  assert.deepEqual(h.log, [
-    'task.start:列出文件',
-    'respond:c2:{"state":"running","latest":""}',
-    'respond:c1:{"result":"共 3 个文件。","scheduling":"WHEN_IDLE"}',
-  ])
-})
-
-test('a failed or cancelled task and a missing instruction are reported to the model', async () => {
-  const h = await live()
-  h.log.length = 0
-  h.events().onToolCall({ id: 'c0', name: 'run_task', args: {} })
-  await h.settle()
-  h.events().onToolCall({ id: 'c1', name: 'run_task', args: { instruction: 'a' } })
-  await h.settle()
-  h.events().onToolCall({ id: 'c2', name: 'cancel_task', args: {} })
-  await h.settle()
-  h.tasks.set('t1', { ...h.tasks.get('t1') as LiveTask, state: 'cancelled' })
-  await h.settle()
-  h.events().onToolCall({ id: 'c3', name: 'run_task', args: { instruction: 'b' } })
-  await h.settle()
-  h.tasks.set('t2', { ...h.tasks.get('t2') as LiveTask, state: 'failed', error: 'model unavailable' })
-  await h.settle()
-  h.events().onToolCall({ id: 'c4', name: 'task_status', args: {} })
-  h.events().onToolCall({ id: 'c5', name: 'nope', args: {} })
-  await h.settle()
-  assert.deepEqual(h.log, [
-    'respond:c0:{"error":"instruction is required."}',
-    'task.start:a',
-    'task.cancel:t1',
-    'respond:c2:{"result":"The task is being cancelled."}',
-    'respond:c1:{"result":"The task was cancelled.","scheduling":"WHEN_IDLE"}',
-    'task.start:b',
-    'respond:c3:{"error":"model unavailable","scheduling":"WHEN_IDLE"}',
-    'respond:c4:{"result":"No task is running."}',
-    'respond:c5:{"error":"Unknown function nope."}',
-  ])
-})
-
-test('the outcome of a withdrawn call or of a call from an earlier connection goes in as text', async () => {
-  const h = await live()
-  h.log.length = 0
-  h.events().onToolCall({ id: 'c1', name: 'run_task', args: { instruction: '查天气' } })
-  await h.settle()
-  h.events().onToolCancel(['c1'])
-  h.tasks.set('t1', { ...h.tasks.get('t1') as LiveTask, state: 'done', output: '晴' })
-  await h.settle()
-  h.events().onToolCall({ id: 'c2', name: 'run_task', args: { instruction: '查日期' } })
-  await h.settle()
-  h.link.connection = 2
-  h.tasks.set('t2', { ...h.tasks.get('t2') as LiveTask, state: 'done', output: '周一' })
-  await h.settle()
-  assert.deepEqual(h.log, [
-    'task.start:查天气',
-    'text:[Result of the task "查天气"] {"result":"晴"}',
-    'task.start:查日期',
-    'text:[Result of the task "查日期"] {"result":"周一"}',
-  ])
-})
-
-test('a task start that is refused answers the call with the reason', async () => {
-  const h = await live({ startTask: async () => { throw new Error('a task is already running in this session') } })
-  h.log.length = 0
-  h.events().onToolCall({ id: 'c1', name: 'run_task', args: { instruction: 'x' } })
-  await h.settle()
-  assert.deepEqual(h.log, ['respond:c1:{"error":"a task is already running in this session"}'])
 })
 
 test('a call whose control unmounted stays while its session is shown and ends once it is not', async () => {

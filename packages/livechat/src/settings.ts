@@ -39,15 +39,21 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
   if (typeof instructions !== 'string' || instructions.length > MAX_INSTRUCTIONS_CHARS) {
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
-  const taskProvider = raw.taskProvider ?? defaults.taskProvider
-  const taskModel = raw.taskModel ?? defaults.taskModel
-  if ((taskProvider === '') !== (taskModel === '')) throw new SettingsError('taskModel', 'taskProvider and taskModel must be set together')
+  const provider = raw.provider ?? defaults.provider
+  if (provider !== 'gemini' && provider !== 'qwen') throw new SettingsError('provider', 'unknown voice provider')
+  const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
+  if (qwenRegion !== 'cn-beijing' && qwenRegion !== 'ap-southeast-1') throw new SettingsError('qwenRegion', 'unknown Qwen region')
+  const qwenWorkspace = raw.qwenWorkspace ?? defaults.qwenWorkspace
+  if (typeof qwenWorkspace !== 'string' || (qwenWorkspace !== '' && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(qwenWorkspace))) {
+    throw new SettingsError('qwenWorkspace', 'invalid Bailian workspace ID')
+  }
+  if (provider === 'qwen' && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
   return {
+    provider, qwenRegion, qwenWorkspace,
+    qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
     voice: token('voice', raw.voice ?? defaults.voice),
     instructions: instructions.trim(),
-    taskProvider: taskProvider === '' ? '' : token('taskProvider', taskProvider),
-    taskModel: taskModel === '' ? '' : token('taskModel', taskModel),
   }
 }
 

@@ -11,6 +11,7 @@ import { liveApi } from './api.ts'
 import { LiveController, type Observable } from './controller.ts'
 import { LiveComposer } from './LiveComposer.tsx'
 import { LiveSession, type SocketLike } from './live-session.ts'
+import { QwenSession } from './qwen-session.ts'
 import { LiveSettingsPage } from './LiveSettingsPage.tsx'
 import { en, NS, zh } from './locales.ts'
 import css from './styles.css'
@@ -74,7 +75,7 @@ export function apply(ctx: ClientContext): void {
   const controller = new LiveController({
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
-    createSession: events => new LiveSession({
+    createSession: (events, provider) => provider === 'qwen' ? new QwenSession(events, liveApi.qwenAnswer) : new LiveSession({
       ...events,
       ticket: async () => await liveApi.token(),
       open: url => new WebSocket(url) as unknown as SocketLike,
@@ -85,9 +86,6 @@ export function apply(ctx: ClientContext): void {
     transcript: async session => await liveApi.transcript(session),
     appendTranscript: async (session, entries) => { await liveApi.appendTranscript(session, entries) },
     clearTranscript: async (session) => { await liveApi.clearTranscript(session) },
-    startTask: async (session, instruction) => await liveApi.startTask(session, instruction),
-    readTask: async (id, waitMs) => await liveApi.readTask(id, waitMs),
-    cancelTask: async id => await liveApi.cancelTask(id),
     isShown: sessionId => (services.sessions.list.getSnapshot().byId[sessionId]?.retainedBy?.mainView ?? 0) > 0,
     now: () => Date.now(),
     later: (ms, run) => {
@@ -111,7 +109,6 @@ export function apply(ctx: ClientContext): void {
     const register = (): (() => void) => services.slots.register({
       name: COMPOSER_SLOT,
       locale: NS,
-      // An approval or a question of the session's agent takes the composer; the call controls return when it is answered.
       select: (owner: { sessionId?: string; pendingInteraction?: unknown }) => (
         owner.sessionId !== undefined && owner.pendingInteraction === undefined && live.has(owner.sessionId) ? { sessionId: owner.sessionId } : null
       ),
