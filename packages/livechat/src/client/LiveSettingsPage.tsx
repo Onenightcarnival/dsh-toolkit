@@ -1,7 +1,7 @@
-/** Settings section of live chat: key state, model, voice, extra instructions and the task model. */
+/** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, type LiveModelGroup, type LiveSettings, type LiveStatus } from '../protocol.ts'
+import { DEFAULT_SETTINGS, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, type LiveSettings, type LiveStatus } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -14,14 +14,8 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Select value of a task model: provider and model on two lines, or empty for the session's own model. */
-function taskValue(provider: string, model: string): string {
-  return provider === '' ? '' : `${provider}\n${model}`
-}
-
 export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElement {
   const [status, setStatus] = useState<LiveStatus>()
-  const [groups, setGroups] = useState<readonly LiveModelGroup[]>([])
   const [draft, setDraft] = useState<LiveSettings>()
   const [note, setNote] = useState<{ readonly text: string; readonly error: boolean }>()
   const [qwenKey, setQwenKey] = useState('')
@@ -33,7 +27,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const modelId = useId()
   const voiceId = useId()
   const instructionsId = useId()
-  const taskModelId = useId()
+  const memoryId = useId()
 
   useEffect(() => {
     let active = true
@@ -42,8 +36,6 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
       setStatus(next)
       setDraft(next.settings)
     }, (error: unknown) => { if (active) setNote({ text: t('settings.load.failed', { detail: message(error) }), error: true }) })
-    // Without a model list the selector offers the session's model and the stored choice.
-    api.models().then((next) => { if (active) setGroups(next.groups) }, () => undefined)
     return () => { active = false }
   }, [api, t])
 
@@ -83,8 +75,6 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const qwen = draft.provider === 'qwen'
   const key = status.providers[draft.provider]
   const voice = qwen ? draft.qwenVoice : draft.voice
-  const task = taskValue(draft.taskProvider, draft.taskModel)
-  const taskListed = task === '' || groups.some(group => group.id === draft.taskProvider && group.models.some(model => model.id === draft.taskModel))
 
   return (
     <section className="dsh-livechat-settings">
@@ -142,25 +132,12 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <span className="dsh-livechat-settings-hint">{t('settings.instructions.hint')}</span>
         </div>
         <div className="dsh-livechat-settings-row">
-          <label htmlFor={taskModelId}>{t('settings.task.model')}</label>
-          <select
-            id={taskModelId}
-            value={task}
-            disabled={!status.tasks}
-            onChange={(event) => {
-              const [taskProvider = '', taskModel = ''] = event.target.value.split('\n')
-              edit({ taskProvider, taskModel })
-            }}
-          >
-            <option value="">{t('settings.task.model.session')}</option>
-            {!taskListed && <option value={task}>{t('settings.task.model.unlisted', { model: draft.taskModel })}</option>}
-            {groups.map(group => (
-              <optgroup key={group.id} label={group.name}>
-                {group.models.map(model => <option key={model.id} value={taskValue(group.id, model.id)}>{model.name}</option>)}
-              </optgroup>
-            ))}
-          </select>
-          <span className="dsh-livechat-settings-hint">{t(status.tasks ? 'settings.task.model.hint' : 'settings.task.unavailable')}</span>
+          <label htmlFor={memoryId}>{t('settings.memory')}</label>
+          <span className="dsh-livechat-settings-check">
+            <input id={memoryId} type="checkbox" checked={draft.restoreMemory} onChange={(event) => { edit({ restoreMemory: event.target.checked }) }} />
+            {t('settings.memory.label')}
+          </span>
+          <span className="dsh-livechat-settings-hint">{t('settings.memory.hint')}</span>
         </div>
         <div className="dsh-livechat-settings-actions">
           <button type="button" disabled={saving || draft.model === '' || voice === '' || (qwen && !draft.qwenWorkspace)} onClick={() => { void save() }}>{t('settings.save')}</button>

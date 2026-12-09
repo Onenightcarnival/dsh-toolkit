@@ -1,4 +1,4 @@
-/** Live chat settings file: defaults, validation and atomic persistence. */
+/** Voice assistant settings file: defaults, validation and atomic persistence. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { MAX_INSTRUCTIONS_CHARS, type LiveSettings } from './protocol.ts'
@@ -48,14 +48,10 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('qwenWorkspace', 'invalid Bailian workspace ID')
   }
   if (provider === 'qwen' && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
-  const taskProvider = raw.taskProvider ?? defaults.taskProvider
-  const taskModel = raw.taskModel ?? defaults.taskModel
-  // The task model is a provider and model pair, or empty for the session's own model.
-  const task = taskProvider === '' && taskModel === ''
-    ? { taskProvider: '', taskModel: '' }
-    : { taskProvider: token('taskProvider', taskProvider), taskModel: token('taskModel', taskModel) }
+  const restoreMemory = raw.restoreMemory ?? defaults.restoreMemory
+  if (typeof restoreMemory !== 'boolean') throw new SettingsError('restoreMemory', 'restoreMemory must be a boolean')
   return {
-    provider, qwenRegion, qwenWorkspace, ...task,
+    provider, qwenRegion, qwenWorkspace, restoreMemory,
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
     voice: token('voice', raw.voice ?? defaults.voice),

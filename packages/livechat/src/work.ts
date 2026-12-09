@@ -1,7 +1,12 @@
 /**
- * Work of live chat sessions: what each session's agent is doing, read from
- * the session itself, and the commands a call has over it. Every change is an
- * event in the session's sequence.
+ * Work of the sessions a voice assistant is open for: what each session's
+ * agent is doing, read from the session itself, and the commands a call has
+ * over it. Every change is an event in the session's sequence; the changes
+ * that alter the state of the work also enter the session's voice record.
+ *
+ * Work belongs to the voice assistant once it gave an instruction to it, and
+ * to the user on screen otherwise. The assistant speaks of the outcome of its
+ * own work and of a stop asked by voice; everything else it only takes note of.
  *
  * A stop cancels the turn, drops the queued inputs and kills the session's
  * background jobs, repeats that while anything is left, and is reported as
@@ -9,7 +14,11 @@
  * running job. A killed job's completion notice opens a turn on its idle
  * owner; a turn that opens right after a confirmed stop is cancelled too.
  */
-import type { WorkEvent, WorkEventKind, WorkOutcome, WorkPhase, WorkSnapshot } from './protocol.ts'
+import {
+  REQUEST_PREFIX,
+  type ActionEntry, type NoticeEntry, type NoticeKind, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
+  type WorkPhase, type WorkSnapshot,
+} from './protocol.ts'
 
 /** A command the session did not take. */
 export class WorkError extends Error {
@@ -37,12 +46,6 @@ export interface SessionEvent {
   readonly data?: unknown
 }
 
-/** Model a task runs on. */
-export interface WorkModel {
-  readonly provider: string
-  readonly model: string
-}
-
 export interface WorkDeps {
   /** Read the session's live state. */
   read(sessionId: string): Promise<SessionReading>
@@ -50,14 +53,16 @@ export interface WorkDeps {
   prompt(sessionId: string, requestId: string, text: string, mode: 'queue' | 'steer'): Promise<void>
   /** Cancel the running turn, drop the queued inputs and kill the session's background jobs. */
   cancel(sessionId: string): Promise<void>
-  /** Select the session's model. */
-  selectModel(sessionId: string, model: WorkModel): Promise<void>
+  /** Add an entry to the session's voice record. */
+  record(sessionId: string, entry: ActionEntry | NoticeEntry): void
   /** Current Unix milliseconds. */
   now(): number
   /** Run a callback after a delay; the returned function cancels it. */
   later(ms: number, run: () => void): () => void
-  /** A new request id. */
+  /** A new record entry id. */
   id(): string
+  /** A new request id for an input of the voice assistant, starting with {@link REQUEST_PREFIX}. */
+  requestId(): string
 }
 
 /** Interval of the state reads while work runs. */
@@ -80,6 +85,8 @@ const MAX_SESSIONS = 50
 export const MAX_RESULT_CHARS = 4000
 /** Longest progress text, in characters. */
 export const MAX_PROGRESS_CHARS = 400
+/** Longest text of a record entry, in characters. */
+export const MAX_RECORD_CHARS = 1500
 
 interface Ending {
   readonly kind: 'done' | 'failed' | 'stopped'
@@ -88,6 +95,11 @@ interface Ending {
 
 interface Entry {
   phase: WorkPhase
+  origin: WorkOrigin
+  /** Request id of the conversation message that began the current work, when the voice assistant sent it. */
+  request: string | undefined
+  /** Who asked for the stop under way. */
+  stopBy: WorkOrigin | undefined
   instruction: string
   progress: string
   /** Latest assistant text of the current work. */
@@ -121,6 +133,11 @@ function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}…`
 }
 
+/** Text for the voice record: a Markdown link is kept as its label. */
+function plain(text: string): string {
+  return clip(text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, '$1'), MAX_RECORD_CHARS)
+}
+
 function reason(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
@@ -136,6 +153,18 @@ function assistantSummary(data: unknown): { text: string; tools: string } {
     else if (type === 'tool-call' && typeof name === 'string') tools.push(name)
   }
   return { text: texts.join('\n'), tools: tools.join(', ') }
+}
+
+/** Text of a message the user sent on screen; undefined for a message of another source or of the voice assistant. */
+function typedText(data: unknown): string | undefined {
+  const { source, content } = (data ?? {}) as { source?: { kind?: unknown; rpcId?: unknown }; content?: unknown }
+  if (source?.kind !== 'user' || (typeof source.rpcId === 'string' && source.rpcId.startsWith(REQUEST_PREFIX))) return undefined
+  const texts: string[] = []
+  for (const block of Array.isArray(content) ? content as unknown[] : []) {
+    const { type, text } = block as { type?: unknown; text?: unknown }
+    if (type === 'text' && typeof text === 'string' && text.trim() !== '') texts.push(text.trim())
+  }
+  return texts.join('\n')
 }
 
 function endingOf(data: unknown): Ending {
@@ -186,33 +215,34 @@ export class WorkTracker {
   }
 
   /**
-   * Give the session an instruction: new work when it is idle, otherwise part of the running work.
+   * Give the session an instruction of the voice assistant: new work when it is idle, otherwise part of the running work.
    * @param sessionId - session.
    * @param instruction - what the agent should do.
-   * @param model - model selected before new work; undefined keeps the session's model.
    * @returns `started`, `merged`, or `stopping` / `stuck` when a stop is unconfirmed and nothing is taken.
    */
-  async start(sessionId: string, instruction: string, model?: WorkModel): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
+  async start(sessionId: string, instruction: string): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
     const entry = await this.refresh(sessionId)
     if (entry.phase === 'stopping' || entry.phase === 'stuck') return { outcome: entry.phase, work: this.snapshot(entry) }
     if (entry.phase !== 'idle') return { outcome: await this.merge(sessionId, entry, instruction), work: this.snapshot(entry) }
+    const request = this.deps.requestId()
     entry.phase = 'running'
+    entry.origin = 'voice'
+    entry.request = request
     entry.instruction = instruction
     entry.progress = ''
     entry.output = ''
     entry.ending = undefined
     entry.result = undefined
-    this.emit(entry, 'started', instruction)
+    this.emit(sessionId, entry, 'started', instruction, { entry: this.action('start', instruction, request) })
     entry.submitting += 1
     try {
-      if (model !== undefined) await this.deps.selectModel(sessionId, model)
-      await this.deps.prompt(sessionId, this.deps.id(), instruction, 'queue')
+      await this.deps.prompt(sessionId, request, instruction, 'queue')
     } catch (error) {
       entry.ending = { kind: 'failed', text: reason(error) }
     } finally {
       entry.submitting -= 1
     }
-    if (entry.ending?.kind === 'failed') this.settle(entry)
+    if (entry.ending?.kind === 'failed') this.settle(sessionId, entry)
     else this.schedule(sessionId, entry, POLL_MS)
     return { outcome: 'started', work: this.snapshot(entry) }
   }
@@ -234,17 +264,19 @@ export class WorkTracker {
    * Stop the session's work: cancel the turn, drop queued inputs, kill background jobs, and confirm against the session.
    * The cancellation is sent again every {@link STOP_RETRY_MS}; without confirmation by {@link STOP_GIVE_UP_MS} the work is `stuck`.
    * @param sessionId - session.
+   * @param by - who asks: the voice assistant, which then speaks of the outcome, or the user on screen.
    * @returns `none` when nothing runs, else `stopping`; the snapshot is already `idle` when the stop was confirmed at once.
    */
-  async stop(sessionId: string): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
+  async stop(sessionId: string, by: WorkOrigin): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
     const entry = await this.refresh(sessionId)
     if (entry.phase === 'idle' && entry.jobs === 0) return { outcome: 'none', work: this.snapshot(entry) }
     if (entry.phase !== 'stopping') {
       entry.phase = 'stopping'
+      entry.stopBy = by
       entry.stopAt = this.deps.now()
       entry.stopJobs = false
       entry.quietReads = 0
-      this.emit(entry, 'stopping')
+      this.emit(sessionId, entry, 'stopping', undefined, by === 'voice' ? { entry: this.action('stop', '') } : {})
     }
     if (entry.jobs > 0) entry.stopJobs = true
     entry.cancelAt = this.deps.now()
@@ -264,6 +296,12 @@ export class WorkTracker {
     if (event.type === 'turn/start') {
       entry.ending = undefined
       if (entry.phase === 'idle' && entry.submitting === 0 && !this.guard(sessionId, entry)) this.begin(sessionId, entry)
+    } else if (event.type === 'user/message') {
+      const text = typedText(event.data)
+      if (text === undefined || text === '') return
+      if (entry.phase === 'idle' && entry.submitting === 0 && !this.guard(sessionId, entry)) this.begin(sessionId, entry)
+      if (entry.instruction === '') entry.instruction = text
+      this.emit(sessionId, entry, 'typed', text, { entry: this.notice('typed', text, entry) })
     } else if (event.type === 'assistant/message') {
       if (entry.phase === 'idle' || (event.data as { interrupted?: unknown } | undefined)?.interrupted === true) return
       const { text, tools } = assistantSummary(event.data)
@@ -272,7 +310,7 @@ export class WorkTracker {
       if (tools === '') return
       const progress = clip(text === '' ? tools : text, MAX_PROGRESS_CHARS)
       entry.progress = progress
-      this.emit(entry, 'progress', progress)
+      this.emit(sessionId, entry, 'progress', progress)
     } else if (event.type === 'turn/end') {
       entry.ending = endingOf(event.data)
       if (entry.phase !== 'idle') this.schedule(sessionId, entry, SETTLE_DELAY_MS)
@@ -292,6 +330,7 @@ export class WorkTracker {
   private snapshot(entry: Entry): WorkSnapshot {
     return {
       phase: entry.phase,
+      origin: entry.origin,
       instruction: entry.instruction,
       progress: entry.progress,
       ...(entry.result === undefined ? {} : { result: entry.result }),
@@ -305,7 +344,8 @@ export class WorkTracker {
     let entry = this.entries.get(sessionId)
     if (entry === undefined) {
       entry = {
-        phase: 'idle', instruction: '', progress: '', output: '', ending: undefined, result: undefined, events: [], seq: 0,
+        phase: 'idle', origin: 'screen', request: undefined, stopBy: undefined,
+        instruction: '', progress: '', output: '', ending: undefined, result: undefined, events: [], seq: 0,
         waiters: new Set(), timer: undefined, submitting: 0, jobs: 0, stopAt: 0, cancelAt: 0, stopJobs: false, quietReads: 0, guardUntil: 0,
         reading: undefined, touched: this.deps.now(),
       }
@@ -332,11 +372,31 @@ export class WorkTracker {
     for (const [sessionId] of idle.slice(0, this.entries.size - MAX_SESSIONS)) this.entries.delete(sessionId)
   }
 
-  private emit(entry: Entry, kind: WorkEventKind, text?: string): void {
+  private emit(
+    sessionId: string, entry: Entry, kind: WorkEventKind, text?: string,
+    extra: { speak?: boolean; entry?: ActionEntry | NoticeEntry } = {},
+  ): void {
     entry.seq += 1
-    entry.events.push({ seq: entry.seq, kind, time: this.deps.now(), ...(text === undefined || text === '' ? {} : { text }) })
+    entry.events.push({
+      seq: entry.seq, kind, time: this.deps.now(),
+      ...(text === undefined || text === '' ? {} : { text }),
+      ...(extra.speak === true ? { speak: true as const } : {}),
+      ...(extra.entry === undefined ? {} : { entry: extra.entry }),
+    })
     if (entry.events.length > MAX_EVENTS) entry.events.splice(0, entry.events.length - MAX_EVENTS)
+    if (extra.entry !== undefined) this.deps.record(sessionId, extra.entry)
     for (const wake of [...entry.waiters]) wake()
+  }
+
+  private action(action: WorkAction, text: string, request?: string): ActionEntry {
+    return { kind: 'action', id: this.deps.id(), action, text: plain(text), time: this.deps.now(), ...(request === undefined ? {} : { request }) }
+  }
+
+  private notice(event: NoticeKind, text: string, entry: Entry): NoticeEntry {
+    return {
+      kind: 'notice', id: this.deps.id(), event, text: plain(text), time: this.deps.now(),
+      ...(entry.request === undefined ? {} : { request: entry.request }),
+    }
   }
 
   /**
@@ -350,45 +410,53 @@ export class WorkTracker {
     return true
   }
 
-  /** Work that began outside a call's command. */
+  /** Work that began on screen or by itself. */
   private begin(sessionId: string, entry: Entry): void {
     entry.phase = 'running'
+    entry.origin = 'screen'
+    entry.request = undefined
     entry.instruction = ''
     entry.progress = ''
     entry.output = ''
     entry.result = undefined
-    this.emit(entry, 'started')
+    this.emit(sessionId, entry, 'started')
     this.schedule(sessionId, entry, POLL_MS)
   }
 
   private async merge(sessionId: string, entry: Entry, instruction: string): Promise<WorkOutcome> {
+    const request = this.deps.requestId()
     entry.submitting += 1
     try {
-      await this.deps.prompt(sessionId, this.deps.id(), instruction, 'steer')
+      await this.deps.prompt(sessionId, request, instruction, 'steer')
     } catch (error) {
       throw new WorkError(reason(error))
     } finally {
       entry.submitting -= 1
     }
+    entry.origin = 'voice'
     entry.instruction = entry.instruction === '' ? instruction : `${entry.instruction}\n${instruction}`
-    this.emit(entry, 'merged', instruction)
+    // A merged input shows no mark in the conversation: the entry points at the message that began the work.
+    this.emit(sessionId, entry, 'merged', instruction, { entry: this.action('add', instruction, entry.request) })
     return 'merged'
   }
 
   /** The work is over: record how it ended and return to `idle`. */
-  private settle(entry: Entry): void {
-    const stopRequested = entry.phase === 'stopping' || entry.phase === 'stuck'
-    const ending = entry.ending ?? { kind: stopRequested ? 'stopped' : 'done', text: '' }
-    if (stopRequested && entry.stopJobs) entry.guardUntil = this.deps.now() + STOP_AFTERMATH_MS
+  private settle(sessionId: string, entry: Entry): void {
+    const stopBy = entry.phase === 'stopping' || entry.phase === 'stuck' ? entry.stopBy : undefined
+    const ending = entry.ending ?? { kind: stopBy === undefined ? 'done' : 'stopped', text: '' }
+    if (stopBy !== undefined && entry.stopJobs) entry.guardUntil = this.deps.now() + STOP_AFTERMATH_MS
     const text = ending.kind === 'done' ? entry.output : ending.text
+    // The assistant speaks of a stop it asked for, and of how its own work ended unless the user stopped it on screen.
+    const speak = ending.kind === 'stopped' ? stopBy === 'voice' : entry.origin === 'voice' && stopBy !== 'screen'
     entry.timer?.()
     entry.timer = undefined
     entry.phase = 'idle'
+    entry.stopBy = undefined
     entry.progress = ''
     entry.output = ''
     entry.ending = undefined
     entry.result = { kind: ending.kind, text, time: this.deps.now() }
-    this.emit(entry, ending.kind, text)
+    this.emit(sessionId, entry, ending.kind, text, { speak, entry: this.notice(ending.kind, text, entry) })
   }
 
   private schedule(sessionId: string, entry: Entry, ms: number): void {
@@ -426,13 +494,14 @@ export class WorkTracker {
       return
     }
     if (!active) {
-      if (entry.submitting === 0) this.settle(entry)
+      if (entry.submitting === 0) this.settle(sessionId, entry)
     } else if (entry.phase === 'running' && reading.pending.length > 0) {
       entry.phase = 'waiting'
-      this.emit(entry, 'waiting', reading.pending.join(', '))
+      const kinds = reading.pending.join(', ')
+      this.emit(sessionId, entry, 'waiting', kinds, { speak: entry.origin === 'voice', entry: this.notice('waiting', kinds, entry) })
     } else if (entry.phase === 'waiting' && reading.pending.length === 0) {
       entry.phase = 'running'
-      this.emit(entry, 'resumed')
+      this.emit(sessionId, entry, 'resumed')
     }
   }
 
@@ -442,13 +511,13 @@ export class WorkTracker {
     if (entry.jobs > 0) entry.stopJobs = true
     if (!active && entry.jobs === 0) {
       entry.quietReads += 1
-      if (entry.submitting === 0 && (!entry.stopJobs || entry.quietReads >= 2)) this.settle(entry)
+      if (entry.submitting === 0 && (!entry.stopJobs || entry.quietReads >= 2)) this.settle(sessionId, entry)
       return
     }
     entry.quietReads = 0
     if (now - entry.stopAt >= STOP_GIVE_UP_MS) {
       entry.phase = 'stuck'
-      this.emit(entry, 'stuck')
+      this.emit(sessionId, entry, 'stuck', undefined, { speak: entry.stopBy === 'voice', entry: this.notice('stuck', '', entry) })
     } else if (now - entry.cancelAt >= STOP_RETRY_MS) {
       entry.cancelAt = now
       void this.deps.cancel(sessionId).catch(() => undefined)

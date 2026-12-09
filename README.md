@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh.md)
 
-Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): databases, object storage, HTTP APIs, observability, browser control, AI subscriptions, a configuration center, HTML design, voice mode and live chat. All packages share a version and release workflow.
+Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): databases, object storage, HTTP APIs, observability, browser control, AI subscriptions, a configuration center, HTML design, voice mode and a voice assistant. All packages share a version and release workflow.
 
 | Package | What it adds | Where it appears |
 |---|---|---|
@@ -17,7 +17,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.md) | Local API gateway: OpenAI Chat Completions / Responses and Anthropic Messages endpoints over the configured models, API keys, usage accounting | Sidebar "API gateway" |
 | [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input, edits text, styles and `:root` variables in place with undo, and exports standalone HTML, ZIP and PDF; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.md) | Voice mode: speech becomes the next message of the session, the reply is spoken sentence by sentence, and speaking interrupts it; speech recognition and synthesis on OpenRouter | Voice button in the conversation input |
-| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.md) | Full-duplex voice chat with Gemini Live or Qwen-Omni-Realtime. Speak to interrupt a reply; tasks said in the call go to the session's agent | Mode selector of a new session |
+| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.md) | Voice assistant: a full-duplex voice call with Gemini Live or Qwen-Omni-Realtime in the right sidebar of any session. Speak to interrupt a reply; tasks said in the call go to the session's agent | "Voice assistant" button of the session input |
 | [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all twelve plugins | Each module's entry point |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.md) | Chrome / Firefox MV3 extension paired with the bridge | Browser side panel |
 

@@ -6,7 +6,7 @@
  */
 import type { LiveFunctionCall } from '../protocol.ts'
 import { base64ToBytes, bytesToBase64 } from './base64.ts'
-import { noteTurn, type WorkspaceNote } from './notes.ts'
+import { noteTurn, type MemoryTurn, type WorkspaceNote } from './notes.ts'
 
 /** The WebSocket surface the call uses. */
 export interface SocketLike {
@@ -166,6 +166,19 @@ export class LiveSession {
     if (!this.ready || this.socket === undefined) return false
     this.socket.send(JSON.stringify({
       clientContent: { turns: [{ role: 'user', parts: [{ text: noteTurn(note) }] }], turnComplete: note.announce },
+    }))
+    return true
+  }
+
+  /**
+   * Hand the model earlier conversation turns as context; it does not reply to them.
+   * @param turns - the turns, oldest first.
+   * @returns false while the connection is not live.
+   */
+  seed(turns: readonly MemoryTurn[]): boolean {
+    if (!this.ready || this.socket === undefined) return false
+    this.socket.send(JSON.stringify({
+      clientContent: { turns: turns.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), turnComplete: false },
     }))
     return true
   }

@@ -227,3 +227,18 @@ test('a background note joins the context and an announced one asks for a reply'
     { clientContent: { turns: [{ role: 'user', parts: [{ text: '[system note] (tell the user) The work is finished.' }] }], turnComplete: true } },
   ])
 })
+
+test('memory turns are handed over as context without asking for a reply', async () => {
+  const h = harness()
+  h.session.start()
+  assert.equal(h.session.seed([{ role: 'user', text: 'early' }]), false)
+  const socket = await h.goLive()
+  const before = socket.sent.length
+  assert.equal(h.session.seed([{ role: 'user', text: '[system note] record' }, { role: 'model', text: '好的。' }]), true)
+  assert.deepEqual(socket.sent.slice(before), [{
+    clientContent: {
+      turns: [{ role: 'user', parts: [{ text: '[system note] record' }] }, { role: 'model', parts: [{ text: '好的。' }] }],
+      turnComplete: false,
+    },
+  }])
+})

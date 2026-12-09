@@ -1,21 +1,25 @@
 /**
- * The live call of the client: at most one at a time, bound to one session.
- * Microphone frames go to the model, reply audio plays as it arrives, and
- * both sides' transcripts accumulate per session and are stored when closed.
+ * The voice assistant of the client: at most one call at a time, bound to one
+ * session. Microphone frames go to the model, reply audio plays as it
+ * arrives, and the session's voice record accumulates: both sides'
+ * utterances, the assistant's commands, the notices it received and the call
+ * boundaries.
  *
  * The session's work is read from the host for every session with a mounted
  * control. In a call the model commands it through functions that return at
  * once, and learns of its changes through workspace notes: background notes
  * while the model is silent, announcements once the user is silent too.
+ * A call starts with the latest part of the record as the model's memory.
  */
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
   ADD_TO_TASK, MAX_WORK_WAIT_MS, START_TASK, STOP_TASK, TASK_STATUS,
-  type LiveFunctionCall, type LiveStatus, type VoiceProvider, type TranscriptEntry, type WorkAction, type WorkEvent, type WorkOutcome, type WorkSnapshot,
+  type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkAction, type WorkEvent,
+  type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
 import { floatToPcm16 } from './base64.ts'
 import { INPUT_SAMPLE_RATE, type LiveSessionDeps, type LiveState } from './live-session.ts'
-import { commandReply, describeWork, noteOf, type WorkspaceNote } from './notes.ts'
+import { commandReply, describeWork, memoryTurns, noteOf, type MemoryTurn, type WorkspaceNote } from './notes.ts'
 
 /** Samples per captured frame: 20 ms. */
 const FRAME_SIZE = 320
@@ -31,8 +35,8 @@ export const USER_QUIET_MS = 1200
 const NOTE_RETRY_MS = 300
 /** Shortest interval between two progress notes. */
 export const PROGRESS_NOTE_MS = 20_000
-/** Time without model output after which an announcement counts as answered. */
-const ANNOUNCE_GUARD_MS = 6000
+/** Time without speech from either side after which an exchange counts as over. */
+export const EXCHANGE_IDLE_MS = 6000
 /** Delay before a failed work read is repeated. */
 const WORK_RETRY_MS = 2000
 
@@ -69,6 +73,8 @@ export interface SessionLike {
   respond?(call: LiveFunctionCall, response: Record<string, unknown>): void
   /** Hand the model a workspace note; false when it cannot take one now. */
   note?(note: SessionNote): boolean
+  /** Hand the model earlier conversation turns as its memory; false when it cannot take them now. */
+  seed?(turns: readonly MemoryTurn[]): boolean
 }
 
 /** Session events a call subscribes to. */
@@ -84,13 +90,13 @@ export interface LiveDeps {
   createPlayer(onIdle: () => void): PlayerLike
   createSession(deps: SessionEvents, provider: VoiceProvider): SessionLike
   status(): Promise<LiveStatus>
-  transcript(session: string): Promise<readonly TranscriptEntry[]>
-  appendTranscript(session: string, entries: readonly TranscriptEntry[]): Promise<void>
+  transcript(session: string): Promise<readonly RecordEntry[]>
+  appendTranscript(session: string, entries: readonly RecordEntry[]): Promise<void>
   clearTranscript(session: string): Promise<void>
   /** Read a session's work and its events after `after`, held up to `waitMs` until one exists. */
   work(session: string, after: number, waitMs: number, signal: AbortSignal): Promise<{ work: WorkSnapshot; events: readonly WorkEvent[] }>
-  /** Start, extend or stop a session's work. */
-  command(session: string, action: WorkAction, instruction?: string): Promise<{ work: WorkSnapshot; outcome: WorkOutcome }>
+  /** Start, extend or stop a session's work, as the voice assistant or as the user on screen. */
+  command(session: string, action: WorkAction, by: WorkOrigin, instruction?: string): Promise<{ work: WorkSnapshot; outcome: WorkOutcome }>
   /** Whether the session is the one shown in the main view. */
   isShown(sessionId: string): boolean
   now(): number
@@ -109,9 +115,15 @@ export interface LiveError {
   readonly detail: string
 }
 
-/** A transcript entry and whether more text may still arrive for it. */
-export interface LiveEntry extends TranscriptEntry {
-  readonly open?: true
+/** An utterance; marked `open` while more text may still arrive for it. */
+export type SpeechEntry = TranscriptEntry & { readonly open?: true }
+
+/** A record entry as shown. */
+export type LiveEntry = SpeechEntry | Exclude<RecordEntry, TranscriptEntry>
+
+/** Whether an entry is an utterance. */
+export function isSpeech(entry: LiveEntry): entry is SpeechEntry {
+  return !('kind' in entry)
 }
 
 export interface LiveCallState {
@@ -124,12 +136,14 @@ export interface LiveCallState {
   readonly speaking: boolean
   /** Latest failure; cleared when a call starts. */
   readonly error?: LiveError
-  /** Transcript per session id, in order. */
+  /** Voice record per session id, in order. */
   readonly transcripts: Readonly<Record<string, readonly LiveEntry[]>>
   /** Work per session id, for sessions with a mounted control or a call. */
   readonly work: Readonly<Record<string, WorkSnapshot>>
-  /** Sessions whose call controls are mounted in the composer. */
-  readonly composers: readonly string[]
+  /** Sessions whose voice assistant page is on screen. */
+  readonly panels: readonly string[]
+  /** Record entry to bring into view: the command that made the conversation message of this request id. */
+  readonly focus?: { readonly sessionId: string; readonly request: string; readonly serial: number }
 }
 
 interface QueuedNote extends WorkspaceNote {
@@ -140,14 +154,14 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function stored({ role, text, time, interrupted }: LiveEntry): TranscriptEntry {
+function stored({ role, text, time, interrupted }: TranscriptEntry): TranscriptEntry {
   return { role, text, time, ...(interrupted === true ? { interrupted } : {}) }
 }
 
 export class LiveController implements Observable<LiveCallState> {
   private readonly deps: LiveDeps
   private readonly listeners = new Set<() => void>()
-  private state: LiveCallState = { phase: 'idle', muted: false, speaking: false, transcripts: {}, work: {}, composers: [] }
+  private state: LiveCallState = { phase: 'idle', muted: false, speaking: false, transcripts: {}, work: {}, panels: [] }
   private run = 0
   private capture: CaptureLike | undefined
   private player: PlayerLike | undefined
@@ -155,24 +169,31 @@ export class LiveController implements Observable<LiveCallState> {
   private pending: Uint8Array[] = []
   private readonly loaded = new Set<string>()
   private readonly attached = new Map<string, number>()
-  private readonly composers = new Map<string, number>()
+  private readonly panels = new Map<string, number>()
   /** Work reads in flight, per session. */
   private readonly watches = new Map<string, AbortController>()
   /** `seq` of the latest work event the model learned through a function reply, per session. */
   private readonly known = new Map<string, number>()
-  /** Sessions whose work the user stopped on screen; its outcome is not spoken. */
-  private readonly screenStops = new Set<string>()
   /** Announcement that found no call, per session; spoken when the next call is live. */
   private readonly unannounced = new Map<string, WorkspaceNote>()
   /** Work commands run one after another; work events are handled after the commands sent before them. */
   private commands: Promise<void> = Promise.resolve()
   /** The call's model takes tasks. */
   private tasks = false
+  /** The call starts with the session's earlier record. */
+  private restore = false
+  /** The call reached the model at least once. */
+  private connected = false
   /** Notes waiting for the model, oldest first. */
   private notes: QueuedNote[] = []
-  /** The model's turn is open: it speaks or is expected to. */
-  private modelTurn = false
-  private modelActiveAt = 0
+  /**
+   * An exchange is open: the user spoke, the model called a function or is speaking, and the model's turn has not completed.
+   * A note handed over meanwhile would break the reply in the making.
+   */
+  private exchangeOpen = false
+  private exchangeAt = 0
+  /** Function calls of the model that are not answered yet. */
+  private pendingCalls = 0
   private userActiveAt = 0
   private progressNoteAt = Number.NEGATIVE_INFINITY
   private cancelFlush: (() => void) | undefined
@@ -191,12 +212,12 @@ export class LiveController implements Observable<LiveCallState> {
   /**
    * Register a mounted control of one session, load its transcript once and follow its work.
    * @param sessionId - session the control belongs to.
-   * @param composer - the control is the composer's; false for a control elsewhere.
-   * @returns the release function; when the session's last control stays released for half a second, its call ends.
+   * @param panel - the control is the voice assistant page on screen; false for a control elsewhere.
+   * @returns the release function; when the session's last control stays released for half a second, its call ends unless the session is still shown.
    */
-  attach(sessionId: string, composer = true): () => void {
+  attach(sessionId: string, panel = true): () => void {
     this.attached.set(sessionId, (this.attached.get(sessionId) ?? 0) + 1)
-    if (composer) this.countComposer(sessionId, 1)
+    if (panel) this.countPanel(sessionId, 1)
     void this.load(sessionId)
     this.syncWatch(sessionId)
     let released = false
@@ -204,7 +225,7 @@ export class LiveController implements Observable<LiveCallState> {
       if (released) return
       released = true
       this.attached.set(sessionId, (this.attached.get(sessionId) ?? 1) - 1)
-      if (composer) this.countComposer(sessionId, -1)
+      if (panel) this.countPanel(sessionId, -1)
       this.deps.later(DETACH_GRACE_MS, () => {
         this.endIfHidden(sessionId)
         this.syncWatch(sessionId)
@@ -212,12 +233,21 @@ export class LiveController implements Observable<LiveCallState> {
     }
   }
 
-  private countComposer(sessionId: string, change: number): void {
-    const count = (this.composers.get(sessionId) ?? 0) + change
-    this.composers.set(sessionId, count)
-    const shown = this.state.composers.includes(sessionId)
-    if (count > 0 && !shown) this.publish({ composers: [...this.state.composers, sessionId] })
-    else if (count <= 0 && shown) this.publish({ composers: this.state.composers.filter(id => id !== sessionId) })
+  private countPanel(sessionId: string, change: number): void {
+    const count = (this.panels.get(sessionId) ?? 0) + change
+    this.panels.set(sessionId, count)
+    const shown = this.state.panels.includes(sessionId)
+    if (count > 0 && !shown) this.publish({ panels: [...this.state.panels, sessionId] })
+    else if (count <= 0 && shown) this.publish({ panels: this.state.panels.filter(id => id !== sessionId) })
+  }
+
+  /**
+   * Ask the session's voice assistant page to show the command behind a conversation message.
+   * @param sessionId - session of the message.
+   * @param request - request id of the message.
+   */
+  focusEntry(sessionId: string, request: string): void {
+    this.publish({ focus: { sessionId, request, serial: (this.state.focus?.serial ?? 0) + 1 } })
   }
 
   /**
@@ -255,35 +285,37 @@ export class LiveController implements Observable<LiveCallState> {
       return
     }
     this.tasks = status.tasks
+    this.restore = status.settings.restoreMemory
+    this.connected = false
     this.syncWatch(sessionId)
+    // The record is the model's memory: it is read before the call opens.
+    await this.load(sessionId)
+    if (run !== this.run) return
     if (status.settings.provider !== 'qwen' && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
       onSpeaking: (speaking) => {
         if (run !== this.run) return
-        if (speaking) this.modelSpoke()
+        if (speaking) this.exchange()
         this.publish({ speaking })
         if (!speaking) this.flushNotes()
       },
       onMicrophoneError: (detail) => { if (run === this.run) this.fail('microphone', detail) },
       onUserUtterance: (text) => {
         if (run !== this.run) return
-        this.userActiveAt = this.deps.now()
-        const entry: TranscriptEntry = { role: 'user', text, time: this.deps.now() }
-        this.setEntries(sessionId, [...this.state.transcripts[sessionId] ?? [], entry])
-        void this.deps.appendTranscript(sessionId, [entry]).catch(() => undefined)
+        this.userSpoke()
+        this.record(sessionId, { role: 'user', text, time: this.deps.now() })
       },
       onState: (state, error) => { if (run === this.run) this.onState(state, error) },
       onAudio: (bytes, sampleRate) => {
         if (run !== this.run) return
-        this.modelSpoke()
+        this.exchange()
         this.player?.enqueue(bytes, sampleRate)
         if (!this.state.speaking) this.publish({ speaking: true })
       },
       onInterrupted: () => {
         if (run !== this.run) return
-        this.modelTurn = false
-        this.userActiveAt = this.deps.now()
+        this.userSpoke()
         this.player?.stop()
         this.closeEntries(sessionId, true)
         this.publish({ speaking: false })
@@ -291,13 +323,13 @@ export class LiveController implements Observable<LiveCallState> {
       },
       onTranscript: (role, text) => {
         if (run !== this.run) return
-        if (role === 'model') this.modelSpoke()
-        else this.userActiveAt = this.deps.now()
+        if (role === 'model') this.exchange()
+        else this.userSpoke()
         this.onTranscript(sessionId, role, text)
       },
       onTurnComplete: () => {
         if (run !== this.run) return
-        this.modelTurn = false
+        this.exchangeOpen = false
         this.closeEntries(sessionId, false)
         this.flushNotes()
       },
@@ -343,14 +375,11 @@ export class LiveController implements Observable<LiveCallState> {
    * @param sessionId - session whose work stops.
    */
   stopWork(sessionId: string): void {
-    this.screenStops.add(sessionId)
     this.commands = this.commands.then(async () => {
       try {
-        const { work, outcome } = await this.deps.command(sessionId, 'stop')
-        if (outcome === 'none') this.screenStops.delete(sessionId)
+        const { work } = await this.deps.command(sessionId, 'stop', 'screen')
         this.publish({ work: { ...this.state.work, [sessionId]: work }, ...(this.state.error?.code === 'work' ? { error: undefined } : {}) })
       } catch (error) {
-        this.screenStops.delete(sessionId)
         this.publish({ error: { code: 'work', detail: message(error) } })
       }
     })
@@ -440,11 +469,10 @@ export class LiveController implements Observable<LiveCallState> {
     if (this.state.work[sessionId] !== work) this.publish({ work: { ...this.state.work, [sessionId]: work } })
     const known = this.known.get(sessionId) ?? 0
     for (const event of events) {
-      const onScreen = this.screenStops.has(sessionId)
-      if (event.kind === 'done' || event.kind === 'failed' || event.kind === 'stopped') this.screenStops.delete(sessionId)
+      if (event.entry !== undefined) this.addEntry(sessionId, event.entry)
       if (event.kind === 'started') this.unannounced.delete(sessionId)
       if (event.seq <= known) continue
-      const note = noteOf(event, onScreen)
+      const note = noteOf(event)
       if (note !== undefined) this.deliver(sessionId, { ...note, progress: event.kind === 'progress' })
     }
   }
@@ -463,14 +491,20 @@ export class LiveController implements Observable<LiveCallState> {
     this.flushNotes()
   }
 
-  private modelSpoke(): void {
-    this.modelTurn = true
-    this.modelActiveAt = this.deps.now()
+  /** Either side took part in an exchange. */
+  private exchange(): void {
+    this.exchangeOpen = true
+    this.exchangeAt = this.deps.now()
+  }
+
+  private userSpoke(): void {
+    this.userActiveAt = this.deps.now()
+    this.exchange()
   }
 
   /**
-   * Hand queued notes to the model: background notes once it is silent, announcements once the user is silent too.
-   * Notes handed over together travel as one.
+   * Hand queued notes to the model once no exchange is open and its speech has played; announcements also wait for
+   * the user to be silent for {@link USER_QUIET_MS}. Notes handed over together travel as one.
    */
   private flushNotes(): void {
     this.cancelFlush?.()
@@ -478,9 +512,9 @@ export class LiveController implements Observable<LiveCallState> {
     const { sessionId } = this.state
     if (this.notes.length === 0 || sessionId === undefined) return
     const now = this.deps.now()
-    // An announcement the model never answered does not hold the queue.
-    if (this.modelTurn && !this.state.speaking && now - this.modelActiveAt >= ANNOUNCE_GUARD_MS) this.modelTurn = false
-    const modelQuiet = this.state.phase === 'live' && !this.modelTurn && !this.state.speaking
+    // An exchange the model never completed does not hold the queue.
+    if (this.exchangeOpen && !this.state.speaking && now - this.exchangeAt >= EXCHANGE_IDLE_MS) this.exchangeOpen = false
+    const modelQuiet = this.state.phase === 'live' && !this.exchangeOpen && !this.state.speaking && this.pendingCalls === 0
     const userQuiet = now - this.userActiveAt >= USER_QUIET_MS
     const firstAnnouncement = this.notes.findIndex(note => note.announce)
     const count = !modelQuiet ? 0 : userQuiet || firstAnnouncement === -1 ? this.notes.length : firstAnnouncement
@@ -495,12 +529,21 @@ export class LiveController implements Observable<LiveCallState> {
       })
       if (sent === true) {
         this.notes.splice(0, count)
-        if (announce) this.modelSpoke()
+        if (announce) this.exchange()
       } else if (this.session?.note === undefined) {
         this.notes = []
       }
     }
     if (this.notes.length > 0) this.cancelFlush = this.deps.later(NOTE_RETRY_MS, () => { this.flushNotes() })
+  }
+
+  /** The call reached the model for the first time: hand over its memory and mark the call in the record. */
+  private open(sessionId: string): void {
+    this.connected = true
+    const entries = (this.state.transcripts[sessionId] ?? []).filter(entry => !isSpeech(entry) || entry.open !== true)
+    const { turns, count } = this.restore ? memoryTurns(entries) : { turns: [], count: 0 }
+    const restored = turns.length > 0 && this.session?.seed?.(turns) === true ? count : 0
+    this.record(sessionId, { kind: 'call', event: 'start', time: this.deps.now(), ...(restored > 0 ? { restored } : {}) })
   }
 
   /** The call is live: tell the model what it missed, or what is running. */
@@ -515,6 +558,8 @@ export class LiveController implements Observable<LiveCallState> {
   }
 
   private onFunctionCall(run: number, sessionId: string, call: LiveFunctionCall): void {
+    this.pendingCalls += 1
+    this.exchange()
     this.commands = this.commands.then(async () => {
       if (run !== this.run) return
       let result: string
@@ -523,7 +568,11 @@ export class LiveController implements Observable<LiveCallState> {
       } catch (error) {
         result = `The workspace did not take the request: ${message(error)}`
       }
-      if (run === this.run) this.session?.respond?.(call, { result })
+      if (run !== this.run) return
+      this.pendingCalls -= 1
+      // The model speaks next: its reply to the result keeps the exchange open.
+      this.exchange()
+      this.session?.respond?.(call, { result })
     })
   }
 
@@ -537,10 +586,9 @@ export class LiveController implements Observable<LiveCallState> {
     if (action === undefined) return `Unknown function: ${call.name}`
     const instruction = typeof call.args.instruction === 'string' ? call.args.instruction.trim() : ''
     if (action !== 'stop' && instruction === '') return 'The instruction is empty; nothing was taken.'
-    const { work, outcome } = await this.deps.command(sessionId, action, action === 'stop' ? undefined : instruction)
-    // The reply tells the model everything up to here; a stop asked by voice is confirmed by voice.
+    const { work, outcome } = await this.deps.command(sessionId, action, 'voice', action === 'stop' ? undefined : instruction)
+    // The reply tells the model everything up to here.
     this.known.set(sessionId, Math.max(this.known.get(sessionId) ?? 0, work.seq))
-    if (action === 'stop') this.screenStops.delete(sessionId)
     this.publish({ work: { ...this.state.work, [sessionId]: work } })
     return commandReply(action, outcome, work)
   }
@@ -561,9 +609,13 @@ export class LiveController implements Observable<LiveCallState> {
     const undelivered = this.notes.filter(note => note.announce).at(-1)
     if (sessionId !== undefined && undelivered !== undefined) this.unannounced.set(sessionId, { text: undelivered.text, announce: true })
     this.notes = []
-    this.modelTurn = false
+    this.exchangeOpen = false
+    this.pendingCalls = 0
     this.progressNoteAt = Number.NEGATIVE_INFINITY
-    if (sessionId !== undefined) this.closeEntries(sessionId, false)
+    if (sessionId === undefined) return
+    this.closeEntries(sessionId, false)
+    if (this.connected) this.record(sessionId, { kind: 'call', event: 'end', time: this.deps.now() })
+    this.connected = false
   }
 
   private publish(patch: Partial<LiveCallState>): void {
@@ -581,7 +633,10 @@ export class LiveController implements Observable<LiveCallState> {
       return
     }
     this.publish({ phase: state })
-    if (state === 'live' && this.state.sessionId !== undefined) this.greet(this.state.sessionId)
+    const { sessionId } = this.state
+    if (state !== 'live' || sessionId === undefined) return
+    if (!this.connected) this.open(sessionId)
+    this.greet(sessionId)
   }
 
   private onFrame(frame: Float32Array): void {
@@ -602,24 +657,40 @@ export class LiveController implements Observable<LiveCallState> {
     this.publish({ transcripts: { ...this.state.transcripts, [sessionId]: entries } })
   }
 
+  /** Add an entry the client made to the record, shown and stored. */
+  private record(sessionId: string, entry: RecordEntry): void {
+    this.setEntries(sessionId, [...this.state.transcripts[sessionId] ?? [], entry])
+    void this.deps.appendTranscript(sessionId, [entry]).catch(() => undefined)
+  }
+
+  /** Show an entry the host stored; one already shown is kept as it is. */
+  private addEntry(sessionId: string, entry: RecordEntry & { readonly id: string }): void {
+    const entries = this.state.transcripts[sessionId] ?? []
+    if (entries.some(other => 'id' in other && other.id === entry.id)) return
+    this.setEntries(sessionId, [...entries, entry])
+  }
+
   /** Append text to the side's open entry, or open one at the end. */
   private onTranscript(sessionId: string, role: 'user' | 'model', text: string): void {
     const entries = [...this.state.transcripts[sessionId] ?? []]
     let index = entries.length - 1
-    while (index >= 0 && !(entries[index]?.open === true && entries[index]?.role === role)) index -= 1
+    for (; index >= 0; index -= 1) {
+      const entry = entries[index] as LiveEntry
+      if (isSpeech(entry) && entry.open === true && entry.role === role) break
+    }
     const current = entries[index]
-    if (current === undefined) entries.push({ role, text, time: this.deps.now(), open: true })
-    else entries[index] = { ...current, text: current.text + text }
+    if (current === undefined || !isSpeech(current)) entries.push({ role, text, time: this.deps.now(), open: true })
+    else entries[index] = { ...current, text: current.text + text, open: true }
     this.setEntries(sessionId, entries)
   }
 
   /** Close both sides' open entries and store them; `interrupted` marks the model's. */
   private closeEntries(sessionId: string, interrupted: boolean): void {
     const entries = this.state.transcripts[sessionId] ?? []
-    if (!entries.some(entry => entry.open === true)) return
+    if (!entries.some(entry => isSpeech(entry) && entry.open === true)) return
     const closed: TranscriptEntry[] = []
     const next = entries.map((entry): LiveEntry => {
-      if (entry.open !== true) return entry
+      if (!isSpeech(entry) || entry.open !== true) return entry
       const done = stored(interrupted && entry.role === 'model' ? { ...entry, interrupted: true } : entry)
       closed.push(done)
       return done

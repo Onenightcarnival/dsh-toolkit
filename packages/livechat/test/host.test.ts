@@ -96,11 +96,8 @@ test('normalizeSettings validates fields and strips the models/ prefix', () => {
   assert.equal(field({ voice: 'two words' }), 'voice')
   assert.equal(field({ instructions: 5 }), 'instructions')
   assert.equal(field({ instructions: 'x'.repeat(8001) }), 'instructions')
-  // The task model is a provider and model pair, or empty.
-  assert.deepEqual(normalizeSettings({ taskProvider: 'openrouter', taskModel: 'a/b' }, DEFAULTS), { ...DEFAULTS, taskProvider: 'openrouter', taskModel: 'a/b' })
-  assert.equal(field({ taskProvider: 'openrouter' }), 'taskModel')
-  assert.equal(field({ taskModel: 'a/b' }), 'taskProvider')
-  assert.deepEqual(normalizeSettings({ taskProvider: '', taskModel: '' }, { ...DEFAULTS, taskProvider: 'p', taskModel: 'm' }), DEFAULTS)
+  assert.deepEqual(normalizeSettings({ restoreMemory: false }, DEFAULTS), { ...DEFAULTS, restoreMemory: false })
+  assert.equal(field({ restoreMemory: 'no' }), 'restoreMemory')
 })
 
 test('SettingsStore persists partial updates and survives a damaged file', () => {
@@ -137,27 +134,19 @@ test('TranscriptStore appends and reads per session and rejects bad input', () =
     assert.throws(() => store.append('s-1', [{ role: 'user', text: '', time: 1 }]), TranscriptError)
     assert.throws(() => store.append('s-1', 'nope'), TranscriptError)
     assert.equal(parseEntry({ role: 'model', text: 'a', time: -1 }), undefined)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('preset copy is validated, defaults by locale and round-trips through its file', async () => {
-  const { defaultCopy, normalizeCopy, PresetCopyError, readCopy, writeCopy } = await import('../src/preset.ts')
-  assert.equal(defaultCopy('zh-CN').name, '实时对话')
-  assert.equal(defaultCopy('en-US').name, 'Live chat')
-  assert.deepEqual(normalizeCopy({ name: ' 实时对话 ', description: ' 说明 ', extra: 1 }), { name: '实时对话', description: '说明' })
-  for (const bad of [null, { name: '', description: '' }, { name: 'x'.repeat(41), description: '' }, { name: 'a\nb', description: '' }, { name: 'ok', description: 5 }]) {
-    assert.throws(() => normalizeCopy(bad), PresetCopyError)
-  }
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-livechat-'))
-  try {
-    const file = join(dir, 'nested', 'preset.json')
-    assert.equal(readCopy(file), undefined)
-    writeCopy(file, { name: '实时对话', description: '说明' })
-    assert.deepEqual(readCopy(file), { name: '实时对话', description: '说明' })
-    writeFileSync(file, '{"name":""}')
-    assert.equal(readCopy(file), undefined)
+    // Commands, notices and call boundaries keep their own fields; an utterance needs text, a stop does not.
+    const action = { kind: 'action', id: 'a1', action: 'start', text: '查资料', time: 7, request: 'dsh-livechat:r1', extra: 1 }
+    assert.deepEqual(parseEntry(action), { kind: 'action', id: 'a1', action: 'start', text: '查资料', time: 7, request: 'dsh-livechat:r1' })
+    assert.deepEqual(parseEntry({ kind: 'action', id: 'a2', action: 'stop', text: '', time: 8 }), { kind: 'action', id: 'a2', action: 'stop', text: '', time: 8 })
+    assert.deepEqual(parseEntry({ kind: 'notice', id: 'n1', event: 'done', text: '好了', time: 9 }), { kind: 'notice', id: 'n1', event: 'done', text: '好了', time: 9 })
+    assert.deepEqual(parseEntry({ kind: 'call', event: 'start', time: 10, restored: 12 }), { kind: 'call', event: 'start', time: 10, restored: 12 })
+    assert.deepEqual(parseEntry({ kind: 'call', event: 'end', time: 11, restored: 0 }), { kind: 'call', event: 'end', time: 11 })
+    for (const bad of [{ kind: 'action', action: 'start', text: 'x', time: 1 }, { kind: 'action', id: 'a', action: 'run', text: 'x', time: 1 },
+      { kind: 'notice', id: 'n', event: 'progress', text: 'x', time: 1 }, { kind: 'call', event: 'pause', time: 1 }, { kind: 'other', id: 'o', text: 'x', time: 1 }]) {
+      assert.equal(parseEntry(bad), undefined)
+    }
+    store.append('s-3', [action, { kind: 'call', event: 'end', time: 11 }])
+    assert.deepEqual(store.read('s-3').map(entry => 'kind' in entry ? entry.kind : 'speech'), ['action', 'call'])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -169,7 +158,7 @@ test('legacy Gemini settings and provider-specific voices survive switching to Q
   const qwen = normalizeSettings({ provider: 'qwen', qwenWorkspace: 'ws-demo', qwenRegion: 'ap-southeast-1' }, legacy)
   assert.equal(qwen.qwenVoice, 'longanlingxin')
   const previous = normalizeSettings({ ...qwen, qwenVoice: 'Tina', taskProvider: 'old-provider', taskModel: 'old-model' }, DEFAULTS)
-  assert.deepEqual(previous, { ...qwen, qwenVoice: 'Tina', taskProvider: 'old-provider', taskModel: 'old-model' })
+  assert.deepEqual(previous, { ...qwen, qwenVoice: 'Tina' })
   assert.equal(normalizeSettings({ provider: 'gemini' }, qwen).voice, 'Puck')
   for (const patch of [{ provider: 'qwen' }, { provider: 'other' }, { qwenWorkspace: 'ws@other.example' }, { qwenRegion: 'other' }]) {
     assert.throws(() => normalizeSettings(patch, DEFAULTS), SettingsError)

@@ -32,7 +32,7 @@ The integrated package and standalone plugins are mutually exclusive. Runtime co
 | `gateway` | API gateway | [API gateway](../gateway/README.md#panel) |
 | `html` | HTML design | [HTML](../html/README.md#configuration) |
 | `voice` | Voice mode | [Voice](../voice/README.md#configuration) |
-| `livechat` | Live chat | [Live chat](../livechat/README.md#configuration) |
+| `livechat` | Voice assistant | [Voice assistant](../livechat/README.md#configuration) |
 
 Web profile plugin ID: `toolkit`. Configuration file: `~/.dsh/profiles/web/cordis.patch.yml`.
 

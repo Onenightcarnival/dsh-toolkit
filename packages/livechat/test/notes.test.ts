@@ -1,29 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { commandReply, describeWork, noteOf, noteTurn, withState } from '../src/client/notes.ts'
-import type { WorkSnapshot } from '../src/protocol.ts'
+import { commandReply, describeWork, MAX_MEMORY_ENTRIES, memoryTurns, noteOf, noteTurn, withState } from '../src/client/notes.ts'
+import type { RecordEntry, WorkEventKind, WorkSnapshot } from '../src/protocol.ts'
 
-const RUNNING: WorkSnapshot = { phase: 'running', instruction: '整理下载目录\n顺便去重', progress: '读取目录', jobs: 0, seq: 3 }
-const DONE: WorkSnapshot = { phase: 'idle', instruction: '整理下载目录', progress: '', jobs: 0, seq: 4, result: { kind: 'done', text: '已整理 12 个文件。', time: 1 } }
+const RUNNING: WorkSnapshot = { phase: 'running', origin: 'voice', instruction: '整理下载目录\n顺便去重', progress: '读取目录', jobs: 0, seq: 3 }
+const DONE: WorkSnapshot = { phase: 'idle', origin: 'voice', instruction: '整理下载目录', progress: '', jobs: 0, seq: 4, result: { kind: 'done', text: '已整理 12 个文件。', time: 1 } }
 
 test('describeWork states what runs and how the latest work ended', () => {
   assert.equal(describeWork(RUNNING), 'The agent is working on: 整理下载目录 顺便去重. Latest progress: 读取目录')
   assert.equal(describeWork({ ...RUNNING, phase: 'waiting' }), 'The agent is working on: 整理下载目录 顺便去重. It waits for the user to respond on screen.')
   assert.match(describeWork({ ...RUNNING, phase: 'stuck' }), /could not be stopped and is still running/)
   assert.equal(describeWork(DONE), 'Nothing is running. The latest work is finished. Result: 已整理 12 个文件。')
-  assert.equal(describeWork({ phase: 'idle', instruction: '', progress: '', jobs: 0, seq: 0 }), 'Nothing is running.')
+  assert.equal(describeWork({ phase: 'idle', origin: 'screen', instruction: '', progress: '', jobs: 0, seq: 0 }), 'Nothing is running.')
   assert.equal(describeWork({ ...DONE, jobs: 1 }), 'The agent is idle; 1 background job(s) it started still run. The latest work is finished. Result: 已整理 12 个文件。')
 })
 
-test('outcomes are announced unless the user stopped the work on screen', () => {
-  const event = (kind: 'done' | 'stopped' | 'stuck' | 'stopping' | 'progress', text?: string) => ({ seq: 1, kind, time: 0, ...(text === undefined ? {} : { text }) })
-  assert.deepEqual(noteOf(event('done', '好了'), false), { text: 'The work is finished. Result: 好了', announce: true })
-  assert.equal(noteOf(event('stopped'), false)?.announce, true)
-  assert.equal(noteOf(event('stopped'), true)?.announce, false)
-  assert.equal(noteOf(event('stuck'), true)?.announce, false)
-  assert.equal(noteOf(event('stopping'), false), undefined)
-  assert.equal(noteOf(event('progress', '读取'), false)?.announce, false)
-  assert.equal(noteOf(event('done', 'x'.repeat(5000)), false)?.text.length, 'The work is finished. Result: '.length + 1501)
+test('a note is announced exactly when its event says so', () => {
+  const event = (kind: WorkEventKind, text?: string, speak?: true) => ({ seq: 1, kind, time: 0, ...(text === undefined ? {} : { text }), ...(speak === true ? { speak } : {}) })
+  assert.deepEqual(noteOf(event('done', '好了', true)), { text: 'The work is finished. Result: 好了', announce: true })
+  assert.deepEqual(noteOf(event('done', '好了')), { text: 'The work is finished. Result: 好了', announce: false })
+  assert.equal(noteOf(event('stopped', undefined, true))?.announce, true)
+  assert.equal(noteOf(event('stopped'))?.announce, false)
+  assert.deepEqual(noteOf(event('typed', '把这三个用例修掉')), { text: 'The user typed to the agent on screen: 把这三个用例修掉', announce: false })
+  assert.match(noteOf(event('waiting', 'approval', true))?.text ?? '', /Ask the user to look at the screen/)
+  assert.doesNotMatch(noteOf(event('waiting', 'approval'))?.text ?? '', /Ask the user/)
+  assert.equal(noteOf(event('done', 'x'.repeat(5000)))?.text.length, 'The work is finished. Result: '.length + 1501)
+  assert.equal(noteOf(event('done', '已创建 [hello.txt](<hello.txt>)，见 [文档](https://example.test/a)。'))?.text, 'The work is finished. Result: 已创建 hello.txt，见 文档。')
 })
 
 test('a stop is called confirmed only when the workspace shows nothing running', () => {
@@ -40,4 +42,43 @@ test('notes are marked for the model in both channels', () => {
   assert.equal(noteTurn({ text: 'Progress: x', announce: false }), '[system note] Progress: x')
   assert.equal(noteTurn({ text: 'Done.', announce: true }), '[system note] (tell the user) Done.')
   assert.equal(withState('Base.', 'Nothing is running.', 'Done.'), 'Base.\n\nWorkspace state:\nNothing is running.\n(tell the user) Done.')
+})
+
+test('the record becomes the memory of the next call', () => {
+  assert.deepEqual(memoryTurns([]), { turns: [], count: 0 })
+  assert.deepEqual(memoryTurns([{ kind: 'call', event: 'start', time: 1 }]), { turns: [], count: 0 })
+  const record: RecordEntry[] = [
+    { kind: 'call', event: 'start', time: 1 },
+    { role: 'user', text: '帮我看看测试为什么挂了', time: 2 },
+    { kind: 'action', id: 'a1', action: 'start', text: '排查 pnpm test 为什么失败', time: 3, request: 'dsh-livechat:r1' },
+    { role: 'model', text: '好，已经开始查了。', time: 4 },
+    { kind: 'notice', id: 'n1', event: 'done', text: '3 个用例失败', time: 5 },
+    { role: 'model', text: '查完了，有三个用例没过。', time: 6, interrupted: true },
+    { kind: 'notice', id: 'n2', event: 'typed', text: '把这三个用例修掉', time: 7 },
+    { kind: 'action', id: 'a2', action: 'stop', text: '', time: 8 },
+    { kind: 'call', event: 'end', time: 9 },
+  ]
+  const { turns, count } = memoryTurns(record)
+  assert.equal(count, 7)
+  assert.deepEqual(turns, [
+    {
+      role: 'user',
+      text: '[system note] The record of your earlier calls in this session follows. It is what you remember; do not answer it.\n'
+        + '帮我看看测试为什么挂了\n[system note] You handed over: 排查 pnpm test 为什么失败',
+    },
+    { role: 'model', text: '好，已经开始查了。' },
+    { role: 'user', text: '[system note] The work is finished. Result: 3 个用例失败' },
+    { role: 'model', text: '查完了，有三个用例没过。' },
+    { role: 'user', text: '[system note] The user typed to the agent on screen: 把这三个用例修掉\n[system note] You asked to stop the work.' },
+  ])
+})
+
+test('memory keeps the latest entries within its limits', () => {
+  const many: RecordEntry[] = Array.from({ length: 100 }, (_, index) => ({ role: index % 2 === 0 ? 'user' as const : 'model' as const, text: `第 ${String(index)} 句`, time: index }))
+  const latest = memoryTurns(many)
+  assert.equal(latest.count, MAX_MEMORY_ENTRIES)
+  assert.equal(latest.turns.at(-1)?.text, '第 99 句')
+  assert.ok(latest.turns[0]?.text.endsWith('\n第 40 句'), 'the oldest kept utterance joins the leading note of its side')
+  const long: RecordEntry[] = [{ role: 'user', text: 'x'.repeat(5000), time: 1 }, { role: 'model', text: 'y'.repeat(5000), time: 2 }, { role: 'user', text: '最后一句', time: 3 }]
+  assert.deepEqual(memoryTurns(long).turns.slice(1).map(turn => turn.text.length), [5000, 4])
 })

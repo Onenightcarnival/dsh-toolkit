@@ -1,7 +1,7 @@
-/** Per-session live chat transcripts: one JSON Lines file per session id. */
+/** Per-session voice records: one JSON Lines file per session id. */
 import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { MAX_TRANSCRIPT_BATCH, MAX_TRANSCRIPT_READ, MAX_TRANSCRIPT_TEXT, type TranscriptEntry } from './protocol.ts'
+import { MAX_TRANSCRIPT_BATCH, MAX_TRANSCRIPT_READ, MAX_TRANSCRIPT_TEXT, type RecordEntry } from './protocol.ts'
 
 /** A rejected transcript request. */
 export class TranscriptError extends Error {
@@ -14,18 +14,39 @@ export class TranscriptError extends Error {
 /** Session ids usable as a file name. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
+const ACTIONS = ['start', 'add', 'stop'] as const
+const NOTICES = ['typed', 'waiting', 'done', 'failed', 'stopped', 'stuck'] as const
+const TOKEN = /^[!-~]{1,200}$/
+
 /**
- * Validate one transcript entry.
+ * Validate one record entry. An entry without `kind` is an utterance.
  * @param value - parsed entry.
  * @returns the entry with only its known fields, or undefined when it is malformed.
  */
-export function parseEntry(value: unknown): TranscriptEntry | undefined {
+export function parseEntry(value: unknown): RecordEntry | undefined {
   if (typeof value !== 'object' || value === null) return undefined
-  const { role, text, time, interrupted } = value as Record<string, unknown>
-  if (role !== 'user' && role !== 'model') return undefined
-  if (typeof text !== 'string' || text === '' || text.length > MAX_TRANSCRIPT_TEXT) return undefined
+  const { kind, role, text, time, interrupted, id, action, event, request, restored } = value as Record<string, unknown>
   if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) return undefined
-  return { role, text, time, ...(interrupted === true ? { interrupted: true as const } : {}) }
+  if (kind === 'call') {
+    if (event !== 'start' && event !== 'end') return undefined
+    return { kind, event, time, ...(typeof restored === 'number' && Number.isInteger(restored) && restored > 0 ? { restored } : {}) }
+  }
+  if (typeof text !== 'string' || text.length > MAX_TRANSCRIPT_TEXT) return undefined
+  if (kind === undefined) {
+    if ((role !== 'user' && role !== 'model') || text === '') return undefined
+    return { role, text, time, ...(interrupted === true ? { interrupted: true as const } : {}) }
+  }
+  if (typeof id !== 'string' || !TOKEN.test(id)) return undefined
+  const link = typeof request === 'string' && TOKEN.test(request) ? { request } : {}
+  if (kind === 'action') {
+    const name = ACTIONS.find(item => item === action)
+    return name === undefined ? undefined : { kind, id, action: name, text, time, ...link }
+  }
+  if (kind === 'notice') {
+    const name = NOTICES.find(item => item === event)
+    return name === undefined ? undefined : { kind, id, event: name, text, time, ...link }
+  }
+  return undefined
 }
 
 export class TranscriptStore {
@@ -49,7 +70,7 @@ export class TranscriptStore {
    * @returns at most 1000 entries in order; empty when none are stored.
    * @throws TranscriptError when the id is malformed.
    */
-  read(session: unknown): TranscriptEntry[] {
+  read(session: unknown): RecordEntry[] {
     let text: string
     try {
       text = readFileSync(this.file(session), 'utf8')
@@ -57,10 +78,10 @@ export class TranscriptStore {
       if (error instanceof TranscriptError) throw error
       return []
     }
-    const entries: TranscriptEntry[] = []
+    const entries: RecordEntry[] = []
     for (const line of text.split('\n')) {
       if (line === '') continue
-      let entry: TranscriptEntry | undefined
+      let entry: RecordEntry | undefined
       try { entry = parseEntry(JSON.parse(line)) } catch { entry = undefined }
       if (entry !== undefined) entries.push(entry)
     }

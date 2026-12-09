@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { POLL_MS, STOP_AFTERMATH_MS, STOP_GIVE_UP_MS, STOP_POLL_MS, STOP_RETRY_MS, WorkError, WorkTracker, type SessionReading } from '../src/work.ts'
-import type { WorkEvent } from '../src/protocol.ts'
+import type { ActionEntry, NoticeEntry, WorkEvent } from '../src/protocol.ts'
 
 interface Harness {
   tracker: WorkTracker
@@ -9,6 +9,8 @@ interface Harness {
   session: { running: boolean; queued: number; pending: string[]; jobs: number }
   /** Calls into the session, in order. */
   log: string[]
+  /** Entries written to the voice record, as `kind:name:text`. */
+  record: string[]
   /** Whether a cancellation ends the running turn and the background jobs. */
   cancellable: { value: boolean }
   /** Runs after each cancellation. */
@@ -19,6 +21,8 @@ interface Harness {
   events(): Promise<string[]>
   turn(kind: 'start' | 'end', reason?: Record<string, unknown>): void
   says(text: string, tools?: string[]): void
+  /** The user sends the agent a message on screen. */
+  types(text: string): void
 }
 
 const SESSION = 'session-1'
@@ -26,10 +30,12 @@ const SESSION = 'session-1'
 function harness(overrides: { prompt?: (mode: string, text: string) => void } = {}): Harness {
   const session = { running: false, queued: 0, pending: [] as string[], jobs: 0 }
   const log: string[] = []
+  const record: string[] = []
   const cancellable = { value: true }
   const afterCancel: Harness['afterCancel'] = {}
   let now = 0
   let ids = 0
+  let requests = 0
   let timers: Array<{ at: number; run: () => void }> = []
   const settle = async (): Promise<void> => { for (let turn = 0; turn < 20; turn += 1) await Promise.resolve() }
   const tracker = new WorkTracker({
@@ -48,17 +54,20 @@ function harness(overrides: { prompt?: (mode: string, text: string) => void } = 
       }
       afterCancel.run?.()
     },
-    selectModel: async (_session, model) => { log.push(`model:${model.provider}/${model.model}`) },
+    record: (_session, entry: ActionEntry | NoticeEntry) => {
+      record.push(`${entry.kind}:${entry.kind === 'action' ? entry.action : entry.event}:${entry.text}${entry.request === undefined ? '' : `@${entry.request}`}`)
+    },
     now: () => now,
     later: (ms, run) => {
       const timer = { at: now + ms, run }
       timers.push(timer)
       return () => { timers = timers.filter(other => other !== timer) }
     },
-    id: () => `r${String(++ids)}`,
+    id: () => `e${String(++ids)}`,
+    requestId: () => `dsh-livechat:r${String(++requests)}`,
   })
   const h: Harness = {
-    tracker, session, log, cancellable, afterCancel,
+    tracker, session, log, record, cancellable, afterCancel,
     advance: async (ms) => {
       const end = now + ms
       await settle()
@@ -83,6 +92,9 @@ function harness(overrides: { prompt?: (mode: string, text: string) => void } = 
         tracker.onEvent(SESSION, { type: 'turn/end', data: { turn: 1, reason } })
       }
     },
+    types: (text) => {
+      tracker.onEvent(SESSION, { type: 'user/message', data: { id: 'm', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: 'browser-1' } } })
+    },
     says: (text, tools = []) => {
       const content = [...(text === '' ? [] : [{ type: 'text', text }]), ...tools.map(name => ({ type: 'tool-call', id: name, name, arguments: '{}' }))]
       tracker.onEvent(SESSION, { type: 'assistant/message', data: { turn: 1, message: { content } } })
@@ -91,24 +103,28 @@ function harness(overrides: { prompt?: (mode: string, text: string) => void } = 
   return h
 }
 
-test('new work selects the task model, queues the instruction and ends with the agent\'s last text', async () => {
+test('new work queues the instruction under a marked request id and ends with the agent\'s last text', async () => {
   const h = harness()
-  const started = await h.tracker.start(SESSION, '整理下载目录', { provider: 'p', model: 'm' })
+  const started = await h.tracker.start(SESSION, '整理下载目录')
   assert.equal(started.outcome, 'started')
   assert.equal(started.work.phase, 'running')
-  assert.deepEqual(h.log, ['model:p/m', 'queue:整理下载目录:r1'])
+  assert.equal(started.work.origin, 'voice')
+  assert.deepEqual(h.log, ['queue:整理下载目录:dsh-livechat:r1'])
   h.turn('start')
   h.says('', ['bash'])
   h.says('先看看目录', ['bash'])
   assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.progress, '先看看目录')
-  h.says('已整理 12 个文件。')
+  h.says('已整理 12 个文件，见 [报告](<out/report.md>)。')
   h.turn('end')
   await h.advance(POLL_MS)
   const { work } = await h.tracker.wait(SESSION, 0, 0)
   assert.equal(work.phase, 'idle')
   assert.equal(work.result?.kind, 'done')
-  assert.equal(work.result?.text, '已整理 12 个文件。')
-  assert.deepEqual(await h.events(), ['started:整理下载目录', 'progress:bash', 'progress:先看看目录', 'done:已整理 12 个文件。'])
+  assert.equal(work.result?.text, '已整理 12 个文件，见 [报告](<out/report.md>)。')
+  assert.deepEqual(await h.events(), ['started:整理下载目录', 'progress:bash', 'progress:先看看目录', 'done:已整理 12 个文件，见 [报告](<out/report.md>)。'])
+  // The assistant speaks of how its own work ended; the command and the outcome are in the record, linked to the message.
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).events.at(-1)?.speak, true)
+  assert.deepEqual(h.record, ['action:start:整理下载目录@dsh-livechat:r1', 'notice:done:已整理 12 个文件，见 报告。@dsh-livechat:r1'])
 })
 
 test('an instruction given while work runs joins it; adding to nothing is refused', async () => {
@@ -120,7 +136,9 @@ test('an instruction given while work runs joins it; adding to nothing is refuse
   const added = await h.tracker.add(SESSION, '跳过压缩包')
   assert.equal(added.outcome, 'merged')
   assert.equal(added.work.instruction, '整理下载目录\n顺便去重\n跳过压缩包')
-  assert.deepEqual(h.log, ['queue:整理下载目录:r1', 'steer:顺便去重:r2', 'steer:跳过压缩包:r3'])
+  assert.deepEqual(h.log, ['queue:整理下载目录:dsh-livechat:r1', 'steer:顺便去重:dsh-livechat:r2', 'steer:跳过压缩包:dsh-livechat:r3'])
+  // A merged input shows no mark in the conversation: its entry points at the message that began the work.
+  assert.deepEqual(h.record.slice(1), ['action:add:顺便去重@dsh-livechat:r1', 'action:add:跳过压缩包@dsh-livechat:r1'])
   assert.deepEqual(await h.events(), ['started:整理下载目录', 'merged:顺便去重', 'merged:跳过压缩包'])
 })
 
@@ -141,11 +159,11 @@ test('the work is not over while an input is still queued', async () => {
 
 test('a stop drops queued inputs and is reported once the session confirms it', async () => {
   const h = harness()
-  assert.equal((await h.tracker.stop(SESSION)).outcome, 'none')
+  assert.equal((await h.tracker.stop(SESSION, 'voice')).outcome, 'none')
   await h.tracker.start(SESSION, '跑一个很长的任务')
   h.turn('start')
   h.session.queued = 1
-  const stopped = await h.tracker.stop(SESSION)
+  const stopped = await h.tracker.stop(SESSION, 'voice')
   assert.equal(stopped.outcome, 'stopping')
   assert.equal(stopped.work.phase, 'idle')
   assert.equal(stopped.work.result?.kind, 'stopped')
@@ -158,7 +176,7 @@ test('an unconfirmed stop is sent again, then reported as stuck, and settles whe
   await h.tracker.start(SESSION, '跑一个很长的任务')
   h.turn('start')
   h.cancellable.value = false
-  const first = await h.tracker.stop(SESSION)
+  const first = await h.tracker.stop(SESSION, 'voice')
   assert.equal(first.work.phase, 'stopping')
   // Nothing new is taken while the stop is unconfirmed.
   assert.equal((await h.tracker.start(SESSION, '另一个任务')).outcome, 'stopping')
@@ -176,7 +194,7 @@ test('an unconfirmed stop is sent again, then reported as stuck, and settles whe
   await h.advance(STOP_GIVE_UP_MS)
   assert.equal(cancels(), sent)
   h.cancellable.value = true
-  const retried = await h.tracker.stop(SESSION)
+  const retried = await h.tracker.stop(SESSION, 'voice')
   assert.equal(retried.work.phase, 'idle')
   assert.deepEqual((await h.events()).slice(1), ['stopping', 'stuck', 'stopping', 'stopped'])
   assert.equal(h.log.some(entry => entry.startsWith('steer') || entry.includes('另一个任务')), false)
@@ -189,7 +207,7 @@ test('a stop ends background jobs and cancels the turn their completion opens', 
   h.session.jobs = 1
   assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.jobs, 1)
   // A stop that met a job is confirmed by two quiet reads in a row.
-  const stopped = await h.tracker.stop(SESSION)
+  const stopped = await h.tracker.stop(SESSION, 'voice')
   assert.equal(stopped.work.phase, 'stopping')
   await h.advance(STOP_POLL_MS)
   assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.phase, 'idle')
@@ -218,7 +236,7 @@ test('a job that keeps running after its turn is stopped on request and holds th
   assert.equal(idle.result?.kind, 'done')
   assert.equal(idle.jobs, 1)
   h.cancellable.value = false
-  assert.equal((await h.tracker.stop(SESSION)).outcome, 'stopping')
+  assert.equal((await h.tracker.stop(SESSION, 'voice')).outcome, 'stopping')
   await h.advance(STOP_RETRY_MS + STOP_POLL_MS)
   assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.phase, 'stopping')
   h.cancellable.value = true
@@ -234,7 +252,7 @@ test('a turn that completes during a stop is reported as finished', async () => 
   await h.tracker.start(SESSION, '快结束的任务')
   h.turn('start')
   h.cancellable.value = false
-  await h.tracker.stop(SESSION)
+  await h.tracker.stop(SESSION, 'voice')
   h.says('做完了')
   h.turn('end')
   await h.advance(STOP_POLL_MS)
@@ -284,6 +302,7 @@ test('work that began outside a call is followed from the session', async () => 
   h.turn('end', { kind: 'aborted', reason: { kind: 'user' } })
   await h.advance(POLL_MS)
   assert.deepEqual(await h.events(), ['started', 'stopped'])
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).events.some(event => event.speak === true), false)
   // A turn that starts later in a session someone reads counts as work too.
   h.turn('start')
   assert.deepEqual((await h.events()).at(-1), 'started')
@@ -306,4 +325,64 @@ test('a held read returns with the next event, and a stale position restarts', a
   await h.advance(500)
   assert.deepEqual((await timeout).events, [])
   assert.deepEqual((await h.tracker.wait(SESSION, 99, 0)).events.map(event => event.seq), [1, 2])
+})
+
+test('work the user typed on screen is noted but not spoken of, until the assistant joins it', async () => {
+  const h = harness()
+  await h.tracker.wait(SESSION, 0, 0)
+  h.turn('start')
+  h.types('把这三个用例修掉')
+  const typing = (await h.tracker.wait(SESSION, 0, 0)).work
+  assert.equal(typing.origin, 'screen')
+  assert.equal(typing.instruction, '把这三个用例修掉')
+  h.session.pending = ['approval']
+  await h.advance(POLL_MS)
+  h.session.pending = []
+  h.says('都修好了')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  const first = (await h.tracker.wait(SESSION, 0, 0)).events
+  assert.deepEqual(first.map(event => event.kind), ['started', 'typed', 'waiting', 'done'])
+  assert.equal(first.some(event => event.speak === true), false)
+  assert.deepEqual(h.record, ['notice:typed:把这三个用例修掉', 'notice:waiting:approval', 'notice:done:都修好了'])
+  // Messages of the assistant itself and of other sources are not typed messages.
+  h.tracker.onEvent(SESSION, { type: 'user/message', data: { content: [{ type: 'text', text: 'x' }], source: { kind: 'user', rpcId: 'dsh-livechat:r9' } } })
+  h.tracker.onEvent(SESSION, { type: 'user/message', data: { content: [{ type: 'text', text: 'job done' }], source: { kind: 'job' } } })
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).events.length, first.length)
+  // Once the assistant adds to work the user started, the outcome is the assistant's to tell.
+  h.turn('start')
+  h.types('再跑一遍测试')
+  assert.equal((await h.tracker.add(SESSION, '顺便更新快照')).work.origin, 'voice')
+  h.says('测试通过')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).events.at(-1)?.speak, true)
+})
+
+test('who asks for a stop decides whether the assistant speaks of it', async () => {
+  const screen = harness()
+  await screen.tracker.start(SESSION, '跑一个很长的任务')
+  screen.turn('start')
+  await screen.tracker.stop(SESSION, 'screen')
+  const byScreen = (await screen.tracker.wait(SESSION, 0, 0)).events
+  assert.deepEqual(byScreen.slice(1).map(event => `${event.kind}:${String(event.speak === true)}`), ['stopping:false', 'stopped:false'])
+  assert.deepEqual(screen.record.slice(1), ['notice:stopped:@dsh-livechat:r1'])
+
+  const voice = harness()
+  await voice.tracker.wait(SESSION, 0, 0)
+  voice.turn('start')
+  voice.types('用户自己发起的任务')
+  await voice.tracker.stop(SESSION, 'voice')
+  const byVoice = (await voice.tracker.wait(SESSION, 0, 0)).events
+  assert.deepEqual(byVoice.slice(-2).map(event => `${event.kind}:${String(event.speak === true)}`), ['stopping:false', 'stopped:true'])
+  assert.deepEqual(voice.record.slice(-2), ['action:stop:', 'notice:stopped:'])
+
+  const stuck = harness()
+  await stuck.tracker.start(SESSION, '停不下来的任务')
+  stuck.turn('start')
+  stuck.cancellable.value = false
+  await stuck.tracker.stop(SESSION, 'screen')
+  await stuck.advance(STOP_GIVE_UP_MS + STOP_POLL_MS)
+  assert.deepEqual((await stuck.tracker.wait(SESSION, 0, 0)).events.at(-1)?.speak, undefined)
+  assert.equal(stuck.record.at(-1), 'notice:stuck:@dsh-livechat:r1')
 })

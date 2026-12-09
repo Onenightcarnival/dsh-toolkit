@@ -32,7 +32,7 @@ dsh plugin --profile web add file:./onenightcarnival-dsh-toolkit-<版本>.tgz
 | `configCenter` | 配置中心 | [Config center](../config-center/README.zh.md#配置) |
 | `html` | HTML 设计 | [HTML](../html/README.zh.md#配置) |
 | `voice` | 语音模式 | [语音](../voice/README.zh.md#配置) |
-| `livechat` | 实时对话 | [实时对话](../livechat/README.zh.md#配置) |
+| `livechat` | 语音助手 | [语音助手](../livechat/README.zh.md#配置) |
 
 web profile 插件 ID：`toolkit`。配置文件：`~/.dsh/profiles/web/cordis.patch.yml`。
 

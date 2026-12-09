@@ -1,36 +1,46 @@
 /**
- * dsh-livechat client: sessions of the live chat agent preset show call
- * controls and the state of their work in place of the composer, keep both
- * in the session header while the composer is displaced, and Settings gains
- * a live chat section.
+ * dsh-livechat client: the voice assistant page of the right sidebar, its
+ * entry in the conversation input, the mark on conversation messages the
+ * assistant handed over, call controls in the session header while the page
+ * is off screen, and a Settings section.
  */
 import type { ComponentType } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { MicCapture } from '../../../voice/src/client/capture.ts'
 import { PcmPlayer } from '../../../voice/src/client/player.ts'
-import { LIVE_PRESET_ID } from '../protocol.ts'
+import { REQUEST_PREFIX } from '../protocol.ts'
 import { liveApi } from './api.ts'
 import { LiveController, type Observable } from './controller.ts'
-import { LiveComposer } from './LiveComposer.tsx'
+import { LiveButton } from './LiveButton.tsx'
+import { LivePanel } from './LivePanel.tsx'
 import { LivePill } from './LivePill.tsx'
 import { LiveSession, type SocketLike } from './live-session.ts'
 import { QwenSession } from './qwen-session.ts'
 import { LiveSettingsPage } from './LiveSettingsPage.tsx'
 import { en, NS, zh } from './locales.ts'
+import { REQUEST_ATTRIBUTE, SourceTag } from './SourceTag.tsx'
 import css from './styles.css'
 
 const STYLE_ID = 'dsh-livechat/styles'
-const COMPOSER_SLOT = 'conversation.composer'
+/** Identity of the page type in the right sidebar: the key its body registers under. */
+const PANEL_ID = '@onenightcarnival/dsh-livechat/assistant'
+/** Tab kind of the voice assistant page. */
+export const PANEL_KIND = 'dshLivechat'
+const PANEL_SLOT = 'sidebar.right.pane.tab'
+const INPUT_SLOT = 'conversation.input.right'
+const INPUT_ID = 'dsh-livechat'
+const SOURCE_SLOT = 'conversation.chat.user.before'
 const HEADER_SLOT = 'conversation.session.header.utilities'
 const SETTINGS_SLOT = 'settings.section'
 /** Settings section id; the toolkit bundle registers its nav icon under the same id. */
 export const SETTINGS_ID = 'dsh-livechat-settings'
+/** Time a conversation message stays highlighted after the voice record pointed at it. */
+const FLASH_MS = 1600
 
 /** Services required before the controls register. */
-export const inject = ['slots', 'locale', 'sessions']
+export const inject = ['slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs']
 
 interface SessionRow {
-  readonly projectionValues?: { readonly agentPreset?: unknown }
   readonly retainedBy?: { readonly mainView?: number }
 }
 
@@ -46,6 +56,18 @@ interface Services {
     subscribe(listener: () => void): () => void
   }
   sessions: { readonly list: Observable<{ readonly byId: Readonly<Record<string, SessionRow | undefined>> }> }
+  sidebarRight: {
+    openTabIn(sessionId: string, kind: string): void
+    registerCloseHandler(kind: string, handler: (sessionId: string) => void): () => void
+  }
+  sidebarRightTabs: {
+    register(definition: {
+      id: string
+      kind: string
+      title: (address: string) => string
+      guide?: ReadonlyArray<{ id: string; order: number; title: () => string; description?: () => string }>
+    }): () => void
+  }
 }
 
 function injectStyles(): void {
@@ -58,23 +80,25 @@ function injectStyles(): void {
   document.head.appendChild(tag)
 }
 
+/**
+ * Bring the conversation message the voice assistant handed over under a request id into view.
+ * @param request - request id of the message.
+ * @returns false when the message is not rendered.
+ */
+function jumpToMessage(request: string): boolean {
+  const mark = [...document.querySelectorAll<HTMLElement>(`[${REQUEST_ATTRIBUTE}]`)].find(element => element.getAttribute(REQUEST_ATTRIBUTE) === request)
+  if (mark === undefined) return false
+  mark.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  mark.dataset.flash = 'true'
+  setTimeout(() => { delete mark.dataset.flash }, FLASH_MS)
+  return true
+}
+
 export function apply(ctx: ClientContext): void {
   injectStyles()
   const services = ctx as unknown as Services
   ctx.effect(() => services.locale.register(NS, { zh, en }), 'dsh-livechat: dictionaries')
   const t = services.locale.bind(NS)
-
-  // The mode selector shows the preset's registered name: report it in the interface language, now and on a language switch.
-  let reported = ''
-  const reportCopy = (): void => {
-    const name = t('preset.name')
-    const description = t('preset.description')
-    if (`${name}\n${description}` === reported) return
-    reported = `${name}\n${description}`
-    void liveApi.presetCopy(name, description).catch(() => { reported = '' })
-  }
-  reportCopy()
-  ctx.effect(() => services.locale.subscribe(reportCopy), 'dsh-livechat: preset copy')
 
   const controller = new LiveController({
     createCapture: () => new MicCapture(),
@@ -91,8 +115,8 @@ export function apply(ctx: ClientContext): void {
     appendTranscript: async (session, entries) => { await liveApi.appendTranscript(session, entries) },
     clearTranscript: async (session) => { await liveApi.clearTranscript(session) },
     work: async (session, after, waitMs, signal) => await liveApi.work(session, after, waitMs, signal),
-    command: async (session, action, instruction) => {
-      const { work, outcome } = await liveApi.command(session, action, instruction)
+    command: async (session, action, by, instruction) => {
+      const { work, outcome } = await liveApi.command(session, action, by, instruction)
       return { work, outcome: outcome ?? 'none' }
     },
     isShown: sessionId => (services.sessions.list.getSnapshot().byId[sessionId]?.retainedBy?.mainView ?? 0) > 0,
@@ -104,59 +128,59 @@ export function apply(ctx: ClientContext): void {
   })
   ctx.effect(() => () => { controller.stop() }, 'dsh-livechat: controller')
 
-  /** Ids of the sessions whose agent preset is live chat, sorted; the same array until the set changes. */
-  const readLive = (): string[] => Object.entries(services.sessions.list.getSnapshot().byId)
-    .filter(([, row]) => row?.projectionValues?.agentPreset === LIVE_PRESET_ID)
-    .map(([id]) => id)
-    .sort()
-  let liveIds: readonly string[] = readLive()
-  const liveListeners = new Set<() => void>()
-  ctx.effect(() => services.sessions.list.subscribe(() => {
-    const next = readLive()
-    if (next.join('\n') === liveIds.join('\n')) return
-    liveIds = next
-    for (const listener of [...liveListeners]) listener()
-  }), 'dsh-livechat: live sessions')
-  const liveSessions: Observable<readonly string[]> = {
-    getSnapshot: () => liveIds,
-    subscribe: (listener) => {
-      liveListeners.add(listener)
-      return () => { liveListeners.delete(listener) }
-    },
+  const openPanel = (sessionId: string): void => {
+    try {
+      services.sidebarRight.openTabIn(sessionId, PANEL_KIND)
+    } catch { /* the session left the screen */ }
   }
 
-  // The composer chain elects per session; the entry is registered again whenever the set of
-  // live chat sessions changes, so a blank session that takes or leaves the preset is re-elected.
-  ctx.effect(() => services.slots.inject(COMPOSER_SLOT, () => {
-    const register = (): (() => void) => {
-      const live = new Set(liveIds)
-      return services.slots.register({
-        name: COMPOSER_SLOT,
-        locale: NS,
-        select: (owner: { sessionId?: string; pendingInteraction?: unknown }) => (
-          owner.sessionId !== undefined && owner.pendingInteraction === undefined && live.has(owner.sessionId) ? { sessionId: owner.sessionId } : null
-        ),
-        inject: () => ({ controller }),
-      }, LiveComposer as ComponentType<never>)
-    }
-    let dispose = register()
-    const unsubscribe = liveSessions.subscribe(() => {
-      dispose()
-      dispose = register()
-    })
-    return () => {
-      unsubscribe()
-      dispose()
-    }
-  }), 'dsh-livechat: composer')
+  // The page type: one voice assistant page per session, opened by kind.
+  ctx.effect(() => services.sidebarRightTabs.register({
+    id: PANEL_ID,
+    kind: PANEL_KIND,
+    title: () => t('panel.title'),
+    guide: [{ id: 'assistant', order: 60, title: () => t('panel.title'), description: () => t('panel.description') }],
+  }), 'dsh-livechat: page type')
+  ctx.effect(() => services.slots.inject(PANEL_SLOT, () => services.slots.register({
+    name: PANEL_SLOT,
+    key: PANEL_ID,
+    locale: NS,
+    inject: () => ({ controller, jump: jumpToMessage }),
+  }, LivePanel as ComponentType<never>)), 'dsh-livechat: page')
+  // Closing the page ends the session's call.
+  ctx.effect(() => services.sidebarRight.registerCloseHandler(PANEL_KIND, (sessionId) => {
+    if (controller.getSnapshot().sessionId === sessionId) controller.stop()
+  }), 'dsh-livechat: page close')
 
-  // An approval or a question takes the composer; the header keeps the call and the work in reach meanwhile.
+  ctx.effect(() => services.slots.inject(INPUT_SLOT, () => {
+    if (services.slots.entries(INPUT_SLOT).some(entry => entry.options.id === INPUT_ID)) return () => undefined
+    return services.slots.register({
+      name: INPUT_SLOT,
+      id: INPUT_ID,
+      order: 46,
+      locale: NS,
+      inject: () => ({ controller, openPanel }),
+    }, LiveButton as ComponentType<never>)
+  }), 'dsh-livechat: input entry')
+
+  // A conversation message the voice assistant handed over carries the request id prefix.
+  ctx.effect(() => services.slots.inject(SOURCE_SLOT, () => services.slots.register({
+    name: SOURCE_SLOT,
+    locale: NS,
+    select: (owner: { source?: unknown }) => {
+      const { kind, rpcId } = (owner.source ?? {}) as { kind?: unknown; rpcId?: unknown }
+      return kind === 'user' && typeof rpcId === 'string' && rpcId.startsWith(REQUEST_PREFIX) ? { request: rpcId } : null
+    },
+    inject: () => ({ controller, openPanel }),
+  }, SourceTag as ComponentType<never>)), 'dsh-livechat: message source')
+
+  // While the page is off screen the header keeps the call and the work in reach.
   ctx.effect(() => services.slots.inject(HEADER_SLOT, () => services.slots.register({
     name: HEADER_SLOT,
     id: 'dsh-livechat',
     order: -8,
     locale: NS,
-    inject: () => ({ controller, liveSessions }),
+    inject: () => ({ controller, openPanel }),
   }, LivePill as ComponentType<never>)), 'dsh-livechat: header controls')
 
   ctx.effect(() => services.slots.inject(SETTINGS_SLOT, () => {

@@ -1,7 +1,7 @@
 {
   "name": "@onenightcarnival/dsh-livechat",
   "version": "0.9.13",
-  "description": "Live chat for DeepSeek Harness (dsh): a session type that holds a full-duplex voice conversation with Gemini Live or Qwen-Omni-Realtime. Speak to interrupt a reply.",
+  "description": "Voice assistant for DeepSeek Harness (dsh): a full-duplex voice call with Gemini Live or Qwen-Omni-Realtime in the right sidebar of any session that hands spoken tasks to the session's agent.",
   "author": "onenightcarnival",
   "license": "MIT",
   "repository": {
@@ -34,8 +34,10 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-session",
-        "@deepseek-ai/dsh-client-ui-settings"
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
       ],
       "platform": "web"
     }

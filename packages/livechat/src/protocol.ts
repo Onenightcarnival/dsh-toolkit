@@ -1,6 +1,6 @@
 /** Wire contract between the dsh-livechat client and its host routes. */
 
-/** `GET`: provider readiness, the settings and the preset id. */
+/** `GET`: provider readiness and the settings. */
 export const LIVE_STATUS_API = '/api/dsh-livechat/status'
 /** `POST`: a short-lived provider token, the socket URL and the setup message of one call. */
 export const LIVE_TOKEN_API = '/api/dsh-livechat/token'
@@ -14,22 +14,17 @@ export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
 /** `GET`: the settings. `PUT` settings fields: the stored settings. */
 export const LIVE_SETTINGS_API = '/api/dsh-livechat/settings'
-/** `GET ?session=<id>`: the stored transcript of one session. `POST` `{ session, entries }`: append entries. `DELETE ?session=<id>`: remove it. */
+/** `GET ?session=<id>`: the stored voice record of one session. `POST` `{ session, entries }`: append entries. `DELETE ?session=<id>`: remove it. */
 export const LIVE_TRANSCRIPT_API = '/api/dsh-livechat/transcript'
-
-/** `PUT` `{ name, description }`: the preset's display copy in the interface language. */
-export const LIVE_PRESET_API = '/api/dsh-livechat/preset'
 
 /**
  * `GET ?session=<id>&after=<seq>&wait=<ms>`: the session's work and its events after `seq`, held up to `wait` ms until one exists.
- * `POST` `{ session, action, instruction? }`: start, extend or stop the work.
+ * `POST` `{ session, action, instruction?, by? }`: start, extend or stop the work; `by` is `voice` (default) or `screen`.
  */
 export const LIVE_WORK_API = '/api/dsh-livechat/work'
-/** `GET`: the models a task can run on. */
-export const LIVE_MODELS_API = '/api/dsh-livechat/models'
 
-/** Agent preset id that marks a session as a live chat. */
-export const LIVE_PRESET_ID = 'livechat'
+/** Prefix of the request id of every input the voice assistant hands to a session; marks its messages in the conversation. */
+export const REQUEST_PREFIX = 'dsh-livechat:'
 
 /** Longest system instruction the settings accept, in characters. */
 export const MAX_INSTRUCTIONS_CHARS = 8000
@@ -67,16 +62,14 @@ export interface LiveSettings {
   readonly voice: string
   /** System instruction appended to the built-in one; empty for none. */
   readonly instructions: string
-  /** Provider of the model tasks run on; empty keeps the session's model. */
-  readonly taskProvider: string
-  /** Model tasks run on; empty exactly when `taskProvider` is. */
-  readonly taskModel: string
+  /** A call starts with the session's earlier voice record. */
+  readonly restoreMemory: boolean
 }
 
 export const DEFAULT_SETTINGS: LiveSettings = {
   provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
-  taskProvider: '', taskModel: '',
+  restoreMemory: true,
 }
 
 export interface QwenAnswer {
@@ -92,7 +85,7 @@ export interface LiveStatus {
   /** Credential references the key is read from, in lookup order. */
   readonly credentials: readonly string[]
   readonly providers: Record<VoiceProvider, { configured: boolean; credentials: readonly string[] }>
-  /** Whether the session's agent takes tasks in this composition. */
+  /** Whether sessions take tasks in this composition. */
   readonly tasks: boolean
   readonly settings: LiveSettings
 }
@@ -113,7 +106,7 @@ export interface LiveToken {
   readonly expiresAt: number
 }
 
-/** One utterance of a live chat. */
+/** One utterance of a call. */
 export interface TranscriptEntry {
   readonly role: 'user' | 'model'
   readonly text: string
@@ -123,9 +116,51 @@ export interface TranscriptEntry {
   readonly interrupted?: true
 }
 
+/** A command the voice assistant gave the session. */
+export interface ActionEntry {
+  readonly kind: 'action'
+  readonly id: string
+  readonly action: WorkAction
+  /** The instruction; empty for a stop. */
+  readonly text: string
+  readonly time: number
+  /** Request id of the conversation message to show for the command: the one that began the work. */
+  readonly request?: string
+}
+
+/**
+ * A change of the session's work the voice assistant was told of.
+ * `typed`: the user sent the agent a message on screen. `waiting`: the agent waits for an on-screen response.
+ * `done`, `failed`, `stopped`: the work ended. `stuck`: a stop was not confirmed.
+ */
+export type NoticeKind = 'typed' | 'waiting' | 'done' | 'failed' | 'stopped' | 'stuck'
+
+export interface NoticeEntry {
+  readonly kind: 'notice'
+  readonly id: string
+  readonly event: NoticeKind
+  /** What the user typed, the result or the failure reason, by event; may be empty. */
+  readonly text: string
+  readonly time: number
+  /** Request id of the conversation message that began that work, when the voice assistant sent it. */
+  readonly request?: string
+}
+
+/** A call began or ended. */
+export interface CallEntry {
+  readonly kind: 'call'
+  readonly event: 'start' | 'end'
+  readonly time: number
+  /** Entries of the earlier record handed to the model when the call began. */
+  readonly restored?: number
+}
+
+/** One entry of a session's voice record: an utterance, a command, a notice or a call boundary. */
+export type RecordEntry = TranscriptEntry | ActionEntry | NoticeEntry | CallEntry
+
 export interface LiveTranscriptResponse {
   readonly ok: true
-  readonly entries: readonly TranscriptEntry[]
+  readonly entries: readonly RecordEntry[]
 }
 
 /**
@@ -136,11 +171,15 @@ export interface LiveTranscriptResponse {
 export type WorkPhase = 'idle' | 'running' | 'waiting' | 'stopping' | 'stuck'
 
 /**
- * `started`, `merged`: an instruction entered the session. `progress`: the agent said or did something.
+ * `started`, `merged`: an instruction of the voice assistant entered the session, or work began on screen.
+ * `typed`: the user sent the agent a message on screen. `progress`: the agent said or did something.
  * `waiting`, `resumed`: an on-screen request opened or closed. `stopping`: a stop was requested.
  * `done`, `failed`, `stopped`: the work ended. `stuck`: the stop was not confirmed.
  */
-export type WorkEventKind = 'started' | 'merged' | 'progress' | 'waiting' | 'resumed' | 'stopping' | 'done' | 'failed' | 'stopped' | 'stuck'
+export type WorkEventKind = 'started' | 'merged' | 'typed' | 'progress' | 'waiting' | 'resumed' | 'stopping' | 'done' | 'failed' | 'stopped' | 'stuck'
+
+/** Who a piece of work or a stop comes from: the voice assistant, or the user on screen. */
+export type WorkOrigin = 'voice' | 'screen'
 
 export interface WorkEvent {
   /** Position in the session's event sequence, from 1. */
@@ -148,14 +187,20 @@ export interface WorkEvent {
   readonly kind: WorkEventKind
   /** Unix milliseconds. */
   readonly time: number
-  /** Instruction, progress text, result or failure reason, by kind. */
+  /** Instruction, typed message, progress text, result or failure reason, by kind. */
   readonly text?: string
+  /** The voice assistant tells the user; absent for a change it only takes note of. */
+  readonly speak?: true
+  /** Record entry the event added to the session's voice record. */
+  readonly entry?: ActionEntry | NoticeEntry
 }
 
 export interface WorkSnapshot {
   readonly phase: WorkPhase
-  /** Instructions of the current or latest work, in order; empty when it began outside a call. */
+  /** Instructions of the current or latest work, in order; empty when it began without a message. */
   readonly instruction: string
+  /** Who the current or latest work comes from; work both sides gave instructions to counts as the voice assistant's. */
+  readonly origin: WorkOrigin
   /** Latest progress text of the current work. */
   readonly progress: string
   /** How the latest work ended; absent while one runs and before the first. */
@@ -182,20 +227,6 @@ export interface LiveWorkResponse {
   readonly events: readonly WorkEvent[]
   /** Set on `POST`. */
   readonly outcome?: WorkOutcome
-}
-
-export interface LiveModelGroup {
-  /** Provider id. */
-  readonly id: string
-  readonly name: string
-  readonly models: ReadonlyArray<{ readonly id: string; readonly name: string }>
-}
-
-export interface LiveModelsResponse {
-  readonly ok: true
-  /** Model new sessions use. */
-  readonly default: { readonly provider: string; readonly model: string }
-  readonly groups: readonly LiveModelGroup[]
 }
 
 /** A function call of the live model. */

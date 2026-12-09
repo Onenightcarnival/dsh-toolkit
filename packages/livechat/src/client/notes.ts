@@ -4,7 +4,7 @@
  * model, which speaks to the user in the user's language.
  */
 import { NOTE_ANNOUNCE, NOTE_PREFIX, STATE_HEADING } from '../instructions.ts'
-import type { WorkAction, WorkEvent, WorkOutcome, WorkSnapshot } from '../protocol.ts'
+import type { RecordEntry, WorkAction, WorkEvent, WorkOutcome, WorkSnapshot } from '../protocol.ts'
 
 /** One workspace note for the live model. */
 export interface WorkspaceNote {
@@ -18,7 +18,8 @@ const MAX_NOTE_RESULT = 1500
 const MAX_NOTE_INSTRUCTION = 300
 
 function clip(text: string, limit: number): string {
-  const flat = text.replace(/\s+/g, ' ').trim()
+  // A Markdown link is spoken as its label.
+  const flat = text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, '$1').replace(/\s+/g, ' ').trim()
   return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`
 }
 
@@ -48,23 +49,29 @@ export function describeWork(work: WorkSnapshot): string {
 
 /**
  * The note of one work event.
- * @param event - the event.
- * @param onScreen - the user stopped the work with the on-screen button, so its outcome is not spoken.
+ * @param event - the event; its `speak` decides whether the model tells the user.
  * @returns the note, or undefined when the event carries nothing for the model.
  */
-export function noteOf(event: WorkEvent, onScreen: boolean): WorkspaceNote | undefined {
+export function noteOf(event: WorkEvent): WorkspaceNote | undefined {
   const text = event.text ?? ''
+  const announce = event.speak === true
   switch (event.kind) {
-    case 'started': return { text: text === '' ? 'The agent started working.' : `The agent started working on: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce: false }
-    case 'merged': return { text: `Added to the work: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce: false }
-    case 'progress': return { text: `Progress: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce: false }
-    case 'waiting': return { text: 'The agent waits for the user to respond on screen. Ask the user to look at the screen.', announce: true }
-    case 'resumed': return { text: 'The user responded on screen; the agent continues.', announce: false }
-    case 'stopping': return onScreen ? { text: 'The user pressed the stop button on screen; the work is stopping.', announce: false } : undefined
-    case 'done': return { text: `The work is finished. Result: ${clip(text, MAX_NOTE_RESULT) || 'no text'}`, announce: !onScreen }
-    case 'failed': return { text: `The work failed: ${clip(text, MAX_NOTE_RESULT)}`, announce: !onScreen }
-    case 'stopped': return { text: 'The work has stopped; nothing is running.', announce: !onScreen }
-    case 'stuck': return { text: 'The work could not be stopped and is still running. The stop button on screen tries again.', announce: !onScreen }
+    case 'started': return { text: text === '' ? 'The agent started working.' : `The agent started working on: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
+    case 'merged': return { text: `Added to the work: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
+    case 'typed': return { text: `The user typed to the agent on screen: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
+    case 'progress': return { text: `Progress: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
+    case 'waiting': return {
+      text: announce
+        ? 'The agent waits for the user to respond on screen. Ask the user to look at the screen.'
+        : 'The agent waits for the user to respond on screen.',
+      announce,
+    }
+    case 'resumed': return { text: 'The user responded on screen; the agent continues.', announce }
+    case 'stopping': return { text: 'The user pressed the stop button on screen; the work is stopping. The user wants it stopped: do not start it again.', announce }
+    case 'done': return { text: `The work is finished. Result: ${clip(text, MAX_NOTE_RESULT) || 'no text'}`, announce }
+    case 'failed': return { text: `The work failed: ${clip(text, MAX_NOTE_RESULT)}`, announce }
+    case 'stopped': return { text: 'The work has stopped; nothing is running.', announce }
+    case 'stuck': return { text: 'The work could not be stopped and is still running. The stop button on screen tries again.', announce }
     default: return undefined
   }
 }
@@ -109,4 +116,58 @@ export function noteTurn(note: WorkspaceNote): string {
  */
 export function withState(base: string, state: string, announce?: string): string {
   return `${base}\n\n${STATE_HEADING}:\n${state}${announce === undefined ? '' : `\n${NOTE_ANNOUNCE} ${announce}`}`
+}
+
+/** One turn of a conversation handed to the model as its memory. */
+export interface MemoryTurn {
+  readonly role: 'user' | 'model'
+  readonly text: string
+}
+
+/** Entries of the record a call starts with, at most. */
+export const MAX_MEMORY_ENTRIES = 60
+/** Characters of the record a call starts with, at most. */
+export const MAX_MEMORY_CHARS = 8000
+
+/** The memory text of one record entry; undefined for an entry the model has no use for. */
+function memoryOf(entry: RecordEntry): MemoryTurn | undefined {
+  if (!('kind' in entry)) return { role: entry.role, text: entry.text }
+  if (entry.kind === 'action') {
+    const text = entry.action === 'stop'
+      ? 'You asked to stop the work.'
+      : `${entry.action === 'start' ? 'You handed over' : 'You added to the work'}: ${clip(entry.text, MAX_NOTE_INSTRUCTION)}`
+    return { role: 'user', text: `${NOTE_PREFIX} ${text}` }
+  }
+  if (entry.kind === 'notice') {
+    const kind = entry.event
+    const note = noteOf({ seq: 0, time: entry.time, kind, ...(entry.text === '' ? {} : { text: entry.text }) })
+    return note === undefined ? undefined : { role: 'user', text: `${NOTE_PREFIX} ${note.text}` }
+  }
+  return undefined
+}
+
+/**
+ * The latest part of a session's voice record as conversation turns, oldest first.
+ * Utterances keep their side; commands and notices become workspace notes. Neighbouring turns of one side are joined.
+ * @param entries - the record, oldest first.
+ * @returns the turns, led by a note that says what they are, and the number of entries they hold; no turns for an empty record.
+ */
+export function memoryTurns(entries: readonly RecordEntry[]): { turns: MemoryTurn[]; count: number } {
+  const picked: MemoryTurn[] = []
+  let chars = 0
+  for (let index = entries.length - 1; index >= 0 && picked.length < MAX_MEMORY_ENTRIES; index -= 1) {
+    const turn = memoryOf(entries[index] as RecordEntry)
+    if (turn === undefined) continue
+    if (chars + turn.text.length > MAX_MEMORY_CHARS) break
+    chars += turn.text.length
+    picked.unshift(turn)
+  }
+  if (picked.length === 0) return { turns: [], count: 0 }
+  const turns: MemoryTurn[] = [{ role: 'user', text: `${NOTE_PREFIX} The record of your earlier calls in this session follows. It is what you remember; do not answer it.` }]
+  for (const turn of picked) {
+    const last = turns.at(-1) as MemoryTurn
+    if (last.role === turn.role) turns[turns.length - 1] = { role: last.role, text: `${last.text}\n${turn.text}` }
+    else turns.push(turn)
+  }
+  return { turns, count: picked.length }
 }

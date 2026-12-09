@@ -1,4 +1,4 @@
-# Web profile row: host half (exports ".") serves /api/dsh-livechat and registers the live chat agent preset; client half (exports "./client") mounts the call controls and the settings section.
+# Web profile row: host half (exports ".") serves /api/dsh-livechat and follows the work of sessions; client half (exports "./client") mounts the voice assistant page of the right sidebar, its entry points and the settings section.
 - insert:
     - id: livechat
       name: '@onenightcarnival/dsh-livechat'

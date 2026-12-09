@@ -1,10 +1,20 @@
-.dsh-livechat { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 12px 14px; border: 1px solid rgba(127, 127, 127, 0.35); border-radius: 14px; background: var(--dsw-alias-bg-layer-1, transparent); color: inherit; }
-.dsh-livechat-transcript { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px 2px 6px; font-size: 14px; line-height: 1.55; }
+.dsh-livechat { display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; min-height: 0; box-sizing: border-box; padding: 12px 14px; color: inherit; }
+.dsh-livechat-record { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow-y: auto; padding: 2px 2px 6px; font-size: 14px; line-height: 1.55; }
+.dsh-livechat-empty { margin: auto 0; font-size: 13px; line-height: 1.6; opacity: 0.62; }
 .dsh-livechat-entry { margin: 0; overflow-wrap: anywhere; }
 .dsh-livechat-entry[data-open='true'] { opacity: 0.78; }
 .dsh-livechat-role { display: inline-block; min-width: 3.4em; margin-right: 8px; font-size: 12px; opacity: 0.62; }
 .dsh-livechat-entry[data-role='model'] .dsh-livechat-role { color: var(--dsw-alias-label-accent, #4d6bfe); opacity: 1; }
 .dsh-livechat-mark { margin-left: 6px; font-size: 12px; opacity: 0.55; }
+.dsh-livechat-entry[data-kind='call'] { align-self: center; font-size: 12px; opacity: 0.55; }
+.dsh-livechat-entry[data-kind='action'], .dsh-livechat-entry[data-kind='notice'] { display: flex; align-items: baseline; gap: 8px; padding: 5px 9px; border-radius: 8px; font-size: 13px; border: 1px solid transparent; transition: border-color 0.3s ease; }
+.dsh-livechat-entry[data-kind='action'] { background: rgba(77, 107, 254, 0.1); }
+.dsh-livechat-entry[data-kind='notice'] { background: rgba(226, 160, 63, 0.13); }
+.dsh-livechat-entry[data-flash='true'] { border-color: var(--dsw-alias-label-accent, #4d6bfe); }
+.dsh-livechat-label { flex: none; font-size: 12px; opacity: 0.7; }
+.dsh-livechat-text { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.dsh-livechat .dsh-livechat-jump { flex: none; padding: 0 6px; border: 0; border-radius: 6px; font-size: 13px; opacity: 0.7; }
+.dsh-livechat .dsh-livechat-jump:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
 .dsh-livechat-bar { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .dsh-livechat-status { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; opacity: 0.8; }
 .dsh-livechat-status[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; white-space: normal; }
@@ -26,6 +36,13 @@
 .dsh-livechat-work-detail { margin-left: 10px; font-size: 12px; opacity: 0.62; }
 .dsh-livechat-work-detail[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; }
 .dsh-livechat button:disabled { opacity: 0.5; cursor: default; }
+.dsh-livechat-entry-button { display: inline-flex; flex: none; }
+.dsh-livechat-open { width: 28px; padding: 0; flex: none; }
+.dsh-livechat-open svg { width: 18px; height: 18px; }
+.dsh-livechat-entry-button[data-calling='true'] .dsh-livechat-open { color: #32c56c; background: rgba(50, 197, 108, 0.14); }
+.dsh-livechat-source { align-self: flex-end; margin-bottom: 4px; padding: 0 9px; border: 1px solid rgba(77, 107, 254, 0.45); border-radius: 99px; background: rgba(77, 107, 254, 0.1); color: var(--dsw-alias-label-accent, #4d6bfe); font-size: 12px; line-height: 20px; cursor: pointer; transition: box-shadow 0.3s ease; }
+.dsh-livechat-source[data-flash='true'] { box-shadow: 0 0 0 3px rgba(77, 107, 254, 0.35); }
+.dsh-livechat-pill .dsh-livechat-pill-open { border: 0; padding: 0; color: inherit; }
 .dsh-livechat-pill { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 99px; font-size: 12px; white-space: nowrap; }
 .dsh-livechat-pill-dot { width: 7px; height: 7px; border-radius: 99px; background: #32c56c; }
 .dsh-livechat-pill button { padding: 3px 10px; border: 1px solid rgba(240, 113, 113, 0.6); border-radius: 99px; background: transparent; color: #f07171; font-size: 12px; cursor: pointer; }
@@ -52,5 +69,7 @@
 .dsh-livechat-settings-state { grid-column: 2; display: inline-flex; align-items: center; gap: 7px; }
 .dsh-livechat-settings-dot { width: 8px; height: 8px; border-radius: 99px; background: #f07171; flex: none; }
 .dsh-livechat-settings-dot[data-ready='true'] { background: #32c56c; }
+.dsh-livechat-settings-check { display: inline-flex; align-items: center; gap: 8px; }
+.dsh-livechat-settings .dsh-livechat-settings-check input { width: auto; }
 .dsh-livechat-settings-message { font-size: 12px; opacity: 0.76; }
 .dsh-livechat-settings-message[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; }

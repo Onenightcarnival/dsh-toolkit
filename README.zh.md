@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）插件集合，提供数据库、对象存储、HTTP API 请求、可观测上报、浏览器操作、AI 订阅、配置中心、HTML 设计、语音模式和实时对话。所有包共用版本号与发布流程。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）插件集合，提供数据库、对象存储、HTTP API 请求、可观测上报、浏览器操作、AI 订阅、配置中心、HTML 设计、语音模式和语音助手。所有包共用版本号与发布流程。
 
 | 包 | 内容 | 界面入口 |
 |---|---|---|
@@ -17,7 +17,7 @@
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.zh.md) | 本机 API 网关：以 OpenAI Chat Completions / Responses 与 Anthropic Messages 协议提供已配置模型，API key 与用量统计 | 侧栏「API 网关」 |
 | [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.zh.md) | 语音模式：说话成为会话的下一条消息，回复逐句朗读，说话即可打断；语音识别与合成使用 OpenRouter | 会话输入框的语音按钮 |
-| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 实时对话：一种会话模式，与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给会话的智能体 | 新会话的模式选择器 |
+| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 语音助手：在任意会话的右侧栏与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体 | 会话输入框的「语音助手」按钮 |
 | [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十二个插件的集成包 | 各模块对应入口 |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.zh.md) | Chrome / Firefox MV3 扩展，与浏览器桥配对 | 浏览器侧边栏 |
 

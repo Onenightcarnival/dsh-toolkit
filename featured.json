@@ -8,8 +8,8 @@
       "ext": "tgz",
       "title": { "zh": "全家桶 dsh-toolkit", "en": "dsh-toolkit bundle" },
       "description": {
-        "zh": "全部子包合一的集成包：数据库、S3 存储、HTTP 请求、可观测、浏览器桥、AI 订阅、配置中心、记忆、API 网关、HTML 编辑、语音模式与实时对话。",
-        "en": "All plugins in one package: databases, S3 storage, HTTP client, observability, browser bridge, AI subscriptions, configuration center, memory, API gateway, HTML editor, voice mode and live chat."
+        "zh": "全部子包合一的集成包：数据库、S3 存储、HTTP 请求、可观测、浏览器桥、AI 订阅、配置中心、记忆、API 网关、HTML 编辑、语音模式与语音助手。",
+        "en": "All plugins in one package: databases, S3 storage, HTTP client, observability, browser bridge, AI subscriptions, configuration center, memory, API gateway, HTML editor, voice mode and voice assistant."
       }
     },
     {
@@ -150,10 +150,10 @@
       "name": "@onenightcarnival/dsh-livechat",
       "asset": "onenightcarnival-dsh-livechat",
       "ext": "tgz",
-      "title": { "zh": "实时对话", "en": "Live chat" },
+      "title": { "zh": "语音助手", "en": "Voice assistant" },
       "description": {
-        "zh": "实时对话：一种会话模式，与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给会话的智能体；需要所选服务的密钥。",
-        "en": "Full-duplex voice chat with Gemini Live or Qwen-Omni-Realtime. Speak to interrupt a reply; tasks said in the call go to the session's agent. Requires a key for the selected provider."
+        "zh": "语音助手：在任意会话的右侧栏与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体；需要所选服务的密钥。",
+        "en": "Voice assistant: a full-duplex voice call with Gemini Live or Qwen-Omni-Realtime in the right sidebar of any session. Speak to interrupt a reply; tasks said in the call go to the session's agent. Requires a key for the selected provider."
       }
     },
     {

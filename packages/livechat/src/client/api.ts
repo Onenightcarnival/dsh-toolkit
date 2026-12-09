@@ -1,7 +1,7 @@
 import {
-  LIVE_MODELS_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_PRESET_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API,
-  type QwenAnswer, type LiveFailure, type LiveModelsResponse, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type TranscriptEntry, type WorkAction,
+  LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API,
+  type QwenAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkAction, type WorkOrigin,
 } from '../protocol.ts'
 
 export interface LiveApi {
@@ -10,16 +10,13 @@ export interface LiveApi {
   qwenAnswer(this: void, sdp: string, signal: AbortSignal): Promise<QwenAnswer>
   saveQwenKey(key: string): Promise<void>
   saveSettings(patch: Partial<LiveSettings>): Promise<LiveSettings>
-  presetCopy(name: string, description: string): Promise<void>
-  transcript(session: string): Promise<readonly TranscriptEntry[]>
+  transcript(session: string): Promise<readonly RecordEntry[]>
   clearTranscript(session: string): Promise<void>
-  appendTranscript(session: string, entries: readonly TranscriptEntry[]): Promise<void>
+  appendTranscript(session: string, entries: readonly RecordEntry[]): Promise<void>
   /** A session's work and its events after `after`, held up to `waitMs` until one exists. */
   work(session: string, after: number, waitMs: number, signal: AbortSignal): Promise<LiveWorkResponse>
-  /** Start, extend or stop a session's work. */
-  command(session: string, action: WorkAction, instruction?: string): Promise<LiveWorkResponse>
-  /** Models a task can run on. */
-  models(): Promise<LiveModelsResponse>
+  /** Start, extend or stop a session's work, as the voice assistant or as the user on screen. */
+  command(session: string, action: WorkAction, by: WorkOrigin, instruction?: string): Promise<LiveWorkResponse>
 }
 
 async function request<Success extends { ok: true }>(route: string, init: RequestInit = {}): Promise<Success> {
@@ -46,9 +43,6 @@ export const liveApi: LiveApi = {
     const body = await request<LiveSettingsResponse>(LIVE_SETTINGS_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(patch) })
     return body.settings
   },
-  presetCopy: async (name, description) => {
-    await request<{ ok: true }>(LIVE_PRESET_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ name, description }) })
-  },
   transcript: async (session) => {
     const body = await request<LiveTranscriptResponse>(`${LIVE_TRANSCRIPT_API}?session=${encodeURIComponent(session)}`)
     return body.entries
@@ -62,8 +56,7 @@ export const liveApi: LiveApi = {
   work: async (session, after, waitMs, signal) => await request<LiveWorkResponse>(
     `${LIVE_WORK_API}?session=${encodeURIComponent(session)}&after=${String(after)}&wait=${String(waitMs)}`, { signal },
   ),
-  command: async (session, action, instruction) => await request<LiveWorkResponse>(
-    LIVE_WORK_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ session, action, ...(instruction === undefined ? {} : { instruction }) }) },
+  command: async (session, action, by, instruction) => await request<LiveWorkResponse>(
+    LIVE_WORK_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ session, action, by, ...(instruction === undefined ? {} : { instruction }) }) },
   ),
-  models: async () => await request<LiveModelsResponse>(LIVE_MODELS_API),
 }
