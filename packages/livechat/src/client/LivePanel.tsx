@@ -12,8 +12,11 @@ export interface LivePanelProps {
   readonly useTabInfo: () => { readonly tab: { readonly visible: boolean } }
   readonly t: Translate
   readonly controller: LiveController
-  /** Bring the conversation message of a request id into view; false when it is not rendered. */
-  readonly jump: (request: string) => boolean
+  /**
+   * Bring a conversation message of the voice assistant into view: the one that added `added` to work when given,
+   * else the one that began work under the request id. False when it is not rendered.
+   */
+  readonly jump: (request: string, added?: string) => boolean
 }
 
 const NO_ENTRIES: readonly LiveEntry[] = []
@@ -30,11 +33,17 @@ function clock(time: number): string {
   return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
-function Row({ entry, t, flash, jump }: { entry: LiveEntry; t: Translate; flash: string | undefined; jump: (request: string) => boolean }): ReactElement {
+/** Whether two texts are the same instruction, ignoring whitespace and a clipped end. */
+function sameText(a: string, b: string): boolean {
+  const left = a.replace(/\s+/g, '').slice(0, 80)
+  const right = b.replace(/\s+/g, '').slice(0, 80)
+  return left !== '' && left === right
+}
+
+function Row({ entry, t, flash, jump }: { entry: LiveEntry; t: Translate; flash: string | undefined; jump: LivePanelProps['jump'] }): ReactElement {
   if (!('kind' in entry)) {
     return (
-      <p className="dsh-livechat-entry" data-role={entry.role} data-open={'open' in entry}>
-        <span className="dsh-livechat-role">{t(`role.${entry.role}`)}</span>
+      <p className="dsh-livechat-entry" data-role={entry.role} data-open={'open' in entry} aria-label={t(`role.${entry.role}`)}>
         {entry.text}
         {entry.interrupted === true && <span className="dsh-livechat-mark">{t('interrupted')}</span>}
       </p>
@@ -56,13 +65,22 @@ function Row({ entry, t, flash, jump }: { entry: LiveEntry; t: Translate; flash:
     <p
       className="dsh-livechat-entry"
       data-kind={entry.kind}
-      data-origin={entry.kind === 'action' && entry.action === 'start' ? request : undefined}
+      data-event={entry.kind === 'notice' ? entry.event : entry.action}
+      data-entry={entry.id}
       data-flash={entry.id === flash}
     >
       <span className="dsh-livechat-label">{label}</span>
-      <span className="dsh-livechat-text">{entry.text}</span>
+      {entry.text !== '' && <span className="dsh-livechat-text">{entry.text}</span>}
       {request !== undefined && (
-        <button type="button" className="dsh-livechat-jump" aria-label={t('jump')} title={t('jump')} onClick={() => { jump(request) }}>↗</button>
+        <button
+          type="button"
+          className="dsh-livechat-jump"
+          aria-label={t('jump')}
+          title={t('jump')}
+          onClick={() => { jump(request, entry.kind === 'action' && entry.action === 'add' ? entry.text : undefined) }}
+        >
+          ↗
+        </button>
       )}
     </p>
   )
@@ -87,14 +105,18 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
   // A conversation message asked for its command: bring that entry into view and mark it for a moment.
   useEffect(() => {
     if (focus === undefined) return undefined
-    const target = entries.find(entry => 'kind' in entry && entry.kind === 'action' && entry.action === 'start' && entry.request === focus.request)
-    const row = [...scroller.current?.querySelectorAll<HTMLElement>('[data-origin]') ?? []].find(item => item.dataset.origin === focus.request)
-    if (target === undefined || !('id' in target) || row === undefined) return undefined
+    const target = entries.find((entry) => {
+      if (!('kind' in entry) || entry.kind !== 'action') return false
+      return 'text' in focus ? entry.action === 'add' && sameText(entry.text, focus.text) : entry.action === 'start' && entry.request === focus.request
+    })
+    if (target === undefined || !('id' in target)) return undefined
+    const row = [...scroller.current?.querySelectorAll<HTMLElement>('[data-entry]') ?? []].find(item => item.dataset.entry === target.id)
+    if (row === undefined) return undefined
     row.scrollIntoView({ block: 'center' })
     setFlash(target.id)
     const timer = setTimeout(() => { setFlash(undefined) }, FLASH_MS)
     return () => { clearTimeout(timer) }
-  }, [focus?.request, focus?.serial, entries.length])
+  }, [focus?.serial, entries.length])
 
   const shown: LiveCallState = active ? state : { ...state, phase: 'idle', muted: false, speaking: false }
   const failure = state.error === undefined || active || state.error.code === 'work' ? undefined : state.error

@@ -519,8 +519,8 @@ test('work the user started on screen reaches the model as background only', asy
   await h.push(done, [event(3, 'done', '都修好了')])
   assert.deepEqual(told(h), [
     'note:The agent started working.',
-    'note:The user typed to the agent on screen: 把这三个用例修掉',
-    'note:The work is finished. Result: 都修好了',
+    'note:The user typed to the agent on screen: 把这三个用例修掉 (Background: do not mention it unless the user asks.)',
+    'note:The work is finished. Result: 都修好了 (Background: do not mention it unless the user asks.)',
   ])
 })
 
@@ -566,9 +566,11 @@ test('record entries the host stored show once, and a message can point at its c
   await h.push({ ...RUNNING, seq: 2 }, [{ ...event(1, 'started', '整理下载目录'), entry: action }, event(2, 'progress', '读取目录')])
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1?.filter(entry => 'kind' in entry && entry.kind === 'action'), [action])
   assert.equal(h.stored.some(batch => batch.entries.includes(action)), false, 'the host stored it already')
-  h.controller.focusEntry('s1', 'dsh-livechat:r1')
-  h.controller.focusEntry('s1', 'dsh-livechat:r1')
+  h.controller.focusEntry('s1', { request: 'dsh-livechat:r1' })
+  h.controller.focusEntry('s1', { request: 'dsh-livechat:r1' })
   assert.deepEqual(h.controller.getSnapshot().focus, { sessionId: 's1', request: 'dsh-livechat:r1', serial: 2 })
+  h.controller.focusEntry('s1', { text: '顺便去重' })
+  assert.deepEqual(h.controller.getSnapshot().focus, { sessionId: 's1', text: '顺便去重', serial: 3 })
 })
 
 test('a note that arrives between a function call and the reply to its result is held', async () => {
@@ -593,4 +595,21 @@ test('a note that arrives between a function call and the reply to its result is
   h.clock.value += EXCHANGE_IDLE_MS
   h.timers.pop()?.()
   assert.equal(told(h).length, 3)
+})
+
+test('an announcement never carries background notes: they are handed over apart', async () => {
+  const h = await live()
+  h.events().onAudio(Uint8Array.of(0, 0), 24000)
+  // Queued while the model speaks: the outcome of the assistant's work, then what the user typed meanwhile.
+  await h.push({ ...RUNNING, phase: 'idle', seq: 2 }, [event(2, 'done', '读后感写好了', true)])
+  await h.push({ ...RUNNING, origin: 'screen', seq: 4 }, [event(3, 'started'), event(4, 'typed', '顺便查一下数据源')])
+  assert.deepEqual(told(h), [])
+  h.clock.value += USER_QUIET_MS
+  h.player.playing = false
+  h.player.idle?.()
+  h.events().onTurnComplete()
+  assert.deepEqual(told(h), [
+    'note:The agent started working.\nThe user typed to the agent on screen: 顺便查一下数据源 (Background: do not mention it unless the user asks.)',
+    'note!:The work is finished. Result: 读后感写好了',
+  ])
 })

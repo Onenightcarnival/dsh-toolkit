@@ -18,14 +18,15 @@ test('describeWork states what runs and how the latest work ended', () => {
 test('a note is announced exactly when its event says so', () => {
   const event = (kind: WorkEventKind, text?: string, speak?: true) => ({ seq: 1, kind, time: 0, ...(text === undefined ? {} : { text }), ...(speak === true ? { speak } : {}) })
   assert.deepEqual(noteOf(event('done', '好了', true)), { text: 'The work is finished. Result: 好了', announce: true })
-  assert.deepEqual(noteOf(event('done', '好了')), { text: 'The work is finished. Result: 好了', announce: false })
+  assert.deepEqual(noteOf(event('done', '好了')), { text: 'The work is finished. Result: 好了 (Background: do not mention it unless the user asks.)', announce: false })
+  assert.deepEqual(noteOf(event('done', '好了'), true), { text: 'The work is finished. Result: 好了', announce: false })
   assert.equal(noteOf(event('stopped', undefined, true))?.announce, true)
   assert.equal(noteOf(event('stopped'))?.announce, false)
-  assert.deepEqual(noteOf(event('typed', '把这三个用例修掉')), { text: 'The user typed to the agent on screen: 把这三个用例修掉', announce: false })
+  assert.deepEqual(noteOf(event('typed', '把这三个用例修掉')), { text: 'The user typed to the agent on screen: 把这三个用例修掉 (Background: do not mention it unless the user asks.)', announce: false })
   assert.match(noteOf(event('waiting', 'approval', true))?.text ?? '', /Ask the user to look at the screen/)
   assert.doesNotMatch(noteOf(event('waiting', 'approval'))?.text ?? '', /Ask the user/)
-  assert.equal(noteOf(event('done', 'x'.repeat(5000)))?.text.length, 'The work is finished. Result: '.length + 1501)
-  assert.equal(noteOf(event('done', '已创建 [hello.txt](<hello.txt>)，见 [文档](https://example.test/a)。'))?.text, 'The work is finished. Result: 已创建 hello.txt，见 文档。')
+  assert.equal(noteOf(event('done', 'x'.repeat(5000), true))?.text.length, 'The work is finished. Result: '.length + 1501)
+  assert.equal(noteOf(event('done', '已创建 [hello.txt](<hello.txt>)，见 [文档](https://example.test/a)。', true))?.text, 'The work is finished. Result: 已创建 hello.txt，见 文档。')
 })
 
 test('a stop is called confirmed only when the workspace shows nothing running', () => {

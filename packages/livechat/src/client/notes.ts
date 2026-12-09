@@ -47,18 +47,23 @@ export function describeWork(work: WorkSnapshot): string {
   return `${idle} The latest work was stopped.`
 }
 
+/** Reminder that ends a background note the model might otherwise bring up. */
+const BACKGROUND = ' (Background: do not mention it unless the user asks.)'
+
 /**
  * The note of one work event.
  * @param event - the event; its `speak` decides whether the model tells the user.
+ * @param remembered - the note recounts an earlier call; it carries no reminder to keep it in the background.
  * @returns the note, or undefined when the event carries nothing for the model.
  */
-export function noteOf(event: WorkEvent): WorkspaceNote | undefined {
+export function noteOf(event: WorkEvent, remembered = false): WorkspaceNote | undefined {
   const text = event.text ?? ''
   const announce = event.speak === true
+  const reminder = announce || remembered ? '' : BACKGROUND
   switch (event.kind) {
     case 'started': return { text: text === '' ? 'The agent started working.' : `The agent started working on: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
     case 'merged': return { text: `Added to the work: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
-    case 'typed': return { text: `The user typed to the agent on screen: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
+    case 'typed': return { text: `The user typed to the agent on screen: ${clip(text, MAX_NOTE_INSTRUCTION)}${reminder}`, announce }
     case 'progress': return { text: `Progress: ${clip(text, MAX_NOTE_INSTRUCTION)}`, announce }
     case 'waiting': return {
       text: announce
@@ -68,8 +73,8 @@ export function noteOf(event: WorkEvent): WorkspaceNote | undefined {
     }
     case 'resumed': return { text: 'The user responded on screen; the agent continues.', announce }
     case 'stopping': return { text: 'The user pressed the stop button on screen; the work is stopping. The user wants it stopped: do not start it again.', announce }
-    case 'done': return { text: `The work is finished. Result: ${clip(text, MAX_NOTE_RESULT) || 'no text'}`, announce }
-    case 'failed': return { text: `The work failed: ${clip(text, MAX_NOTE_RESULT)}`, announce }
+    case 'done': return { text: `The work is finished. Result: ${clip(text, MAX_NOTE_RESULT) || 'no text'}${reminder}`, announce }
+    case 'failed': return { text: `The work failed: ${clip(text, MAX_NOTE_RESULT)}${reminder}`, announce }
     case 'stopped': return { text: 'The work has stopped; nothing is running.', announce }
     case 'stuck': return { text: 'The work could not be stopped and is still running. The stop button on screen tries again.', announce }
     default: return undefined
@@ -140,7 +145,7 @@ function memoryOf(entry: RecordEntry): MemoryTurn | undefined {
   }
   if (entry.kind === 'notice') {
     const kind = entry.event
-    const note = noteOf({ seq: 0, time: entry.time, kind, ...(entry.text === '' ? {} : { text: entry.text }) })
+    const note = noteOf({ seq: 0, time: entry.time, kind, ...(entry.text === '' ? {} : { text: entry.text }) }, true)
     return note === undefined ? undefined : { role: 'user', text: `${NOTE_PREFIX} ${note.text}` }
   }
   return undefined

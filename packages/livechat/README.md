@@ -33,7 +33,7 @@ Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/dee
 | Hang up | Ends the call and releases the microphone and the speaker. Closing the "Voice assistant" page or switching to another session ends the call as well |
 | Collapse the right sidebar | The call stays up; the session header shows "In a call", "Hang up" and "Stop task" |
 | Hand over a task | Say what needs doing. The voice assistant hands the instruction to the agent as a user message; the conversation shows "From the voice assistant" above that message |
-| Add to a task | A request made while a task runs joins that task |
+| Add to a task | A request made while a task runs joins that task; the conversation shows "Added by the voice assistant" at the head of that message |
 | Stop a task | Say so, or select "Stop task" |
 
 Turn detection, interruption and replies are done by the model on the server. One call runs at a time.
@@ -61,7 +61,7 @@ Task state above the call controls, with or without a call:
 
 ## Voice record
 
-The record is kept per session and shown on the "Voice assistant" page.
+The record is kept per session and shown on the "Voice assistant" page in the style of the conversation: the user's words as bubbles on the right, the assistant's as body text, commands and task changes as compact rows with a colored bar.
 
 | Entry | Content |
 |---|---|
@@ -70,8 +70,8 @@ The record is kept per session and shown on the "Voice assistant" page.
 | User sent in the conversation / Waiting for a response on screen / Result / Failed / Stopped / Could not stop | Changes of the task the voice assistant was told of |
 | Call started / Call ended | Times of the call; the number of record entries handed over when it connected |
 
-- The arrow at the right of a command or a task change scrolls the conversation to the message that began that task; it works when the voice assistant handed that message over and the conversation has it rendered.
-- "From the voice assistant" in the conversation opens the "Voice assistant" page at the matching command.
+- The arrow at the right of a command or a task change scrolls the conversation to its message: an "Added" entry points at the message it added, the others at the message that began the task. It works when the voice assistant sent that message and the conversation has it rendered.
+- "From the voice assistant" and "Added by the voice assistant" in the conversation open the "Voice assistant" page at the matching entry.
 - "Clear record" removes the session's record and the voice assistant's memory of the session.
 
 ## Memory
@@ -173,7 +173,9 @@ Local routes; they accept only same-origin requests with a browser session on a 
 
 ## Limits
 
-- A requirement that joins a running turn shows no "From the voice assistant" mark in the conversation; its record entry points at the message that began the task.
+- The text of a requirement that joins a running turn reaches the agent headed by `[voice assistant] `; the conversation shows that head as the "Added by the voice assistant" mark.
+- The voice provider at times stops processing a connection without closing it. When the server shows no reaction within 6 seconds after the user stops speaking, the call continues the same session on a new connection and sends that speech again (at most 15 seconds); two such recoveries are at least 30 seconds apart. Applies to Gemini.
+- Background notes and announcements are delivered apart; no note reaches the voice model before an exchange (the user speaks, a function call, the assistant answers) has ended.
 - Approvals and answers are given on screen, not by voice.
 - A turn that opens by itself within 3 seconds after a confirmed stop is cancelled: a killed background job's completion notice opens one.
 - The host process follows a session's tasks from the first time its "Voice assistant" page opens in that run; a task that ended before does not enter the voice record.

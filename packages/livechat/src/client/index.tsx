@@ -8,7 +8,7 @@ import type { ComponentType } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { MicCapture } from '../../../voice/src/client/capture.ts'
 import { PcmPlayer } from '../../../voice/src/client/player.ts'
-import { REQUEST_PREFIX } from '../protocol.ts'
+import { ADDED_MARK, REQUEST_PREFIX } from '../protocol.ts'
 import { liveApi } from './api.ts'
 import { LiveController, type Observable } from './controller.ts'
 import { LiveButton } from './LiveButton.tsx'
@@ -18,7 +18,7 @@ import { LiveSession, type SocketLike } from './live-session.ts'
 import { QwenSession } from './qwen-session.ts'
 import { LiveSettingsPage } from './LiveSettingsPage.tsx'
 import { en, NS, zh } from './locales.ts'
-import { REQUEST_ATTRIBUTE, SourceTag } from './SourceTag.tsx'
+import { ADDED_ATTRIBUTE, AddedTag, addedText, REQUEST_ATTRIBUTE, SourceTag } from './SourceTag.tsx'
 import css from './styles.css'
 
 const STYLE_ID = 'dsh-livechat/styles'
@@ -30,6 +30,9 @@ const PANEL_SLOT = 'sidebar.right.pane.tab'
 const INPUT_SLOT = 'conversation.input.right'
 const INPUT_ID = 'dsh-livechat'
 const SOURCE_SLOT = 'conversation.chat.user.before'
+const TEXT_NODE_SLOT = 'conversation.user.text.node'
+/** Id of the user text rule that turns the head of an added instruction into its mark. */
+const ADDED_RULE = 'dshLivechatAdded'
 const HEADER_SLOT = 'conversation.session.header.utilities'
 const SETTINGS_SLOT = 'settings.section'
 /** Settings section id; the toolkit bundle registers its nav icon under the same id. */
@@ -38,7 +41,7 @@ export const SETTINGS_ID = 'dsh-livechat-settings'
 const FLASH_MS = 1600
 
 /** Services required before the controls register. */
-export const inject = ['slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs']
+export const inject = ['slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'uiConversation']
 
 interface SessionRow {
   readonly retainedBy?: { readonly mainView?: number }
@@ -60,6 +63,15 @@ interface Services {
     openTabIn(sessionId: string, kind: string): void
     registerCloseHandler(kind: string, handler: (sessionId: string) => void): () => void
   }
+  uiConversation: {
+    userText: {
+      register(rule: {
+        id: string
+        order: number
+        match(this: void, text: string, from: number): { id: string; start: number; end: number; data: Record<string, never> } | undefined
+      }): () => void
+    }
+  }
   sidebarRightTabs: {
     register(definition: {
       id: string
@@ -80,18 +92,31 @@ function injectStyles(): void {
   document.head.appendChild(tag)
 }
 
-/**
- * Bring the conversation message the voice assistant handed over under a request id into view.
- * @param request - request id of the message.
- * @returns false when the message is not rendered.
- */
-function jumpToMessage(request: string): boolean {
-  const mark = [...document.querySelectorAll<HTMLElement>(`[${REQUEST_ATTRIBUTE}]`)].find(element => element.getAttribute(REQUEST_ATTRIBUTE) === request)
-  if (mark === undefined) return false
+/** Scroll a mark of the conversation into view and highlight it for a moment. */
+function reveal(mark: HTMLElement): true {
   mark.scrollIntoView({ block: 'center', behavior: 'smooth' })
   mark.dataset.flash = 'true'
   setTimeout(() => { delete mark.dataset.flash }, FLASH_MS)
   return true
+}
+
+/**
+ * Bring a conversation message of the voice assistant into view.
+ * @param request - request id of the message that began the work.
+ * @param added - text of a message added to that work; the message that began the work is shown when it is not found.
+ * @returns false when the message is not rendered.
+ */
+function jumpToMessage(request: string, added?: string): boolean {
+  if (added !== undefined) {
+    const wanted = added.replace(/\s+/g, '').slice(0, 80)
+    // The latest message with that text is the one meant.
+    const mark = [...document.querySelectorAll<HTMLElement>(`[${ADDED_ATTRIBUTE}]`)]
+      .filter(element => addedText(element).replace(/\s+/g, '').startsWith(wanted))
+      .at(-1)
+    if (mark !== undefined) return reveal(mark)
+  }
+  const mark = [...document.querySelectorAll<HTMLElement>(`[${REQUEST_ATTRIBUTE}]`)].find(element => element.getAttribute(REQUEST_ATTRIBUTE) === request)
+  return mark === undefined ? false : reveal(mark)
 }
 
 export function apply(ctx: ClientContext): void {
@@ -173,6 +198,19 @@ export function apply(ctx: ClientContext): void {
     },
     inject: () => ({ controller, openPanel }),
   }, SourceTag as ComponentType<never>)), 'dsh-livechat: message source')
+
+  // A message that joins a running turn has no seat above it: its leading text is shown as the mark.
+  ctx.effect(() => services.uiConversation.userText.register({
+    id: ADDED_RULE,
+    order: 0,
+    match: (text, from) => from === 0 && text.startsWith(ADDED_MARK) ? { id: ADDED_RULE, start: 0, end: ADDED_MARK.length, data: {} } : undefined,
+  }), 'dsh-livechat: added instruction rule')
+  ctx.effect(() => services.slots.inject(TEXT_NODE_SLOT, () => services.slots.register({
+    name: TEXT_NODE_SLOT,
+    key: ADDED_RULE,
+    locale: NS,
+    inject: () => ({ controller, openPanel }),
+  }, AddedTag as ComponentType<never>)), 'dsh-livechat: added instruction mark')
 
   // While the page is off screen the header keeps the call and the work in reach.
   ctx.effect(() => services.slots.inject(HEADER_SLOT, () => services.slots.register({

@@ -136,7 +136,8 @@ test('an instruction given while work runs joins it; adding to nothing is refuse
   const added = await h.tracker.add(SESSION, '跳过压缩包')
   assert.equal(added.outcome, 'merged')
   assert.equal(added.work.instruction, '整理下载目录\n顺便去重\n跳过压缩包')
-  assert.deepEqual(h.log, ['queue:整理下载目录:dsh-livechat:r1', 'steer:顺便去重:dsh-livechat:r2', 'steer:跳过压缩包:dsh-livechat:r3'])
+  // An added instruction is headed by the text the conversation shows as its mark.
+  assert.deepEqual(h.log, ['queue:整理下载目录:dsh-livechat:r1', 'steer:[voice assistant] 顺便去重:dsh-livechat:r2', 'steer:[voice assistant] 跳过压缩包:dsh-livechat:r3'])
   // A merged input shows no mark in the conversation: its entry points at the message that began the work.
   assert.deepEqual(h.record.slice(1), ['action:add:顺便去重@dsh-livechat:r1', 'action:add:跳过压缩包@dsh-livechat:r1'])
   assert.deepEqual(await h.events(), ['started:整理下载目录', 'merged:顺便去重', 'merged:跳过压缩包'])

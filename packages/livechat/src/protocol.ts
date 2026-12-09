@@ -25,6 +25,11 @@ export const LIVE_WORK_API = '/api/dsh-livechat/work'
 
 /** Prefix of the request id of every input the voice assistant hands to a session; marks its messages in the conversation. */
 export const REQUEST_PREFIX = 'dsh-livechat:'
+/**
+ * Leading text of an instruction the voice assistant adds to a running turn. The conversation shows it as a mark:
+ * a message that joins a turn has no other place for one.
+ */
+export const ADDED_MARK = '[voice assistant] '
 
 /** Longest system instruction the settings accept, in characters. */
 export const MAX_INSTRUCTIONS_CHARS = 8000

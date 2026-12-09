@@ -1,4 +1,7 @@
-/** Mark above a conversation message the voice assistant handed over; opens the command in the voice record. */
+/**
+ * Marks of the conversation messages the voice assistant sent: one above a message that began work, one at the
+ * head of a message that joined a running turn. Each opens its command in the voice record.
+ */
 import type { ReactElement } from 'react'
 import type { LiveController } from './controller.ts'
 import type { Translate } from './locales.ts'
@@ -16,6 +19,49 @@ export interface SourceTagProps {
   readonly openPanel: (sessionId: string) => void
 }
 
+/** Attribute of the mark at the head of a message that joined a running turn. */
+export const ADDED_ATTRIBUTE = 'data-dsh-livechat-added'
+
+export interface AddedTagProps {
+  readonly sessionId: string
+  readonly t: Translate
+  readonly controller: LiveController
+  /** Open the voice assistant page of a session. */
+  readonly openPanel: (sessionId: string) => void
+}
+
+/**
+ * Text of the message a mark heads, without the mark.
+ * @param mark - the mark element.
+ * @returns the text the voice assistant added.
+ */
+export function addedText(mark: Element): string {
+  const label = mark.textContent ?? ''
+  // The mark sits in wrappers of its own: the first ancestor that holds more than the label holds the message text.
+  let holder = mark.parentElement
+  while (holder !== null && (holder.textContent ?? '') === label) holder = holder.parentElement
+  const whole = holder?.textContent ?? ''
+  return (whole.startsWith(label) ? whole.slice(label.length) : whole).trim()
+}
+
+export function AddedTag({ sessionId, t, controller, openPanel }: AddedTagProps): ReactElement {
+  return (
+    <button
+      type="button"
+      className="dsh-livechat-source"
+      data-inline="true"
+      title={t('source.hint')}
+      {...{ [ADDED_ATTRIBUTE]: '' }}
+      onClick={(event) => {
+        openPanel(sessionId)
+        controller.focusEntry(sessionId, { text: addedText(event.currentTarget) })
+      }}
+    >
+      {t('source.added')}
+    </button>
+  )
+}
+
 export function SourceTag({ matched, sessionId, t, controller, openPanel }: SourceTagProps): ReactElement {
   return (
     <button
@@ -25,7 +71,7 @@ export function SourceTag({ matched, sessionId, t, controller, openPanel }: Sour
       {...{ [REQUEST_ATTRIBUTE]: matched.request }}
       onClick={() => {
         openPanel(sessionId)
-        controller.focusEntry(sessionId, matched.request)
+        controller.focusEntry(sessionId, { request: matched.request })
       }}
     >
       {t('source.tag')}

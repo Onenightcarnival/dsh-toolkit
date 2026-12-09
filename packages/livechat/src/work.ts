@@ -15,7 +15,7 @@
  * owner; a turn that opens right after a confirmed stop is cancelled too.
  */
 import {
-  REQUEST_PREFIX,
+  ADDED_MARK, REQUEST_PREFIX,
   type ActionEntry, type NoticeEntry, type NoticeKind, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
   type WorkPhase, type WorkSnapshot,
 } from './protocol.ts'
@@ -427,7 +427,7 @@ export class WorkTracker {
     const request = this.deps.requestId()
     entry.submitting += 1
     try {
-      await this.deps.prompt(sessionId, request, instruction, 'steer')
+      await this.deps.prompt(sessionId, request, ADDED_MARK + instruction, 'steer')
     } catch (error) {
       throw new WorkError(reason(error))
     } finally {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { decodeFrame, LiveSession, type LiveState, type SocketLike, type Ticket } from '../src/client/live-session.ts'
+import { decodeFrame, LiveSession, STALL_COOLDOWN_MS, STALL_MS, type LiveState, type SocketLike, type Ticket } from '../src/client/live-session.ts'
 
 class FakeSocket implements SocketLike {
   binaryType = ''
@@ -241,4 +241,73 @@ test('memory turns are handed over as context without asking for a reply', async
       turnComplete: false,
     },
   }])
+})
+
+/** 80 ms of 16 kHz PCM at a constant level. */
+function pcm(amplitude: number): Uint8Array {
+  const bytes = new Uint8Array(2560)
+  const view = new DataView(bytes.buffer)
+  for (let index = 0; index < 1280; index += 1) view.setInt16(index * 2, Math.round((index % 2 === 0 ? 1 : -1) * amplitude * 32767), true)
+  return bytes
+}
+
+/** Send audio for a stretch of time, one 80 ms message at a time. */
+function stream(h: Harness, amplitude: number, ms: number): void {
+  for (let sent = 0; sent < ms; sent += 80) {
+    h.clock.now += 80
+    h.session.sendAudio(pcm(amplitude))
+  }
+}
+
+function audioSent(socket: FakeSocket): number {
+  return socket.sent.filter(message => 'realtimeInput' in message).length
+}
+
+test('a server that stays silent after an utterance is replaced, and the utterance is sent again', async () => {
+  const h = harness()
+  h.session.start()
+  const first = await h.goLive()
+  first.receive({ sessionResumptionUpdate: { newHandle: 'h1', resumable: true } })
+  stream(h, 0, 1000)
+  stream(h, 0.2, 1200)
+  stream(h, 0, STALL_MS - 80)
+  assert.equal(h.sockets.length, 1)
+  stream(h, 0, 160)
+  assert.equal(first.closed, true)
+  assert.equal(h.log.at(-1), 'reconnecting')
+  const second = await h.goLive()
+  assert.deepEqual((second.sent[0] as { setup: { sessionResumption: unknown } }).setup.sessionResumption, { handle: 'h1' })
+  // The utterance and the silence after it reach the new connection.
+  assert.equal(audioSent(second), (1200 + STALL_MS) / 80)
+  assert.equal(h.log.at(-1), 'live')
+})
+
+test('a server that reacts to speech is left alone, and so is a sound too short to be speech', async () => {
+  const h = harness()
+  h.session.start()
+  const socket = await h.goLive()
+  stream(h, 0.2, 1200)
+  socket.receive({ voiceActivity: { type: 'ACTIVITY_START' } })
+  stream(h, 0, STALL_MS + 400)
+  assert.equal(h.sockets.length, 1)
+  stream(h, 0.2, 240)
+  stream(h, 0, STALL_MS + 400)
+  assert.equal(h.sockets.length, 1)
+})
+
+test('recoveries from a stall are spaced out', async () => {
+  const h = harness()
+  h.session.start()
+  await h.goLive()
+  stream(h, 0.2, 1200)
+  stream(h, 0, STALL_MS + 80)
+  assert.equal(h.sockets.length, 2)
+  await h.goLive()
+  stream(h, 0.2, 1200)
+  stream(h, 0, STALL_MS + 80)
+  assert.equal(h.sockets.length, 2, 'a sound the server ignores does not reconnect in a loop')
+  stream(h, 0, STALL_COOLDOWN_MS)
+  stream(h, 0.2, 1200)
+  stream(h, 0, STALL_MS + 80)
+  assert.equal(h.sockets.length, 3)
 })

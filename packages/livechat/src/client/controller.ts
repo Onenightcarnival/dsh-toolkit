@@ -115,6 +115,12 @@ export interface LiveError {
   readonly detail: string
 }
 
+/**
+ * A command of the voice record, named from the conversation: the one that began work under `request`,
+ * or the one that added `text` to work.
+ */
+export type FocusTarget = { readonly request: string } | { readonly text: string }
+
 /** An utterance; marked `open` while more text may still arrive for it. */
 export type SpeechEntry = TranscriptEntry & { readonly open?: true }
 
@@ -142,8 +148,8 @@ export interface LiveCallState {
   readonly work: Readonly<Record<string, WorkSnapshot>>
   /** Sessions whose voice assistant page is on screen. */
   readonly panels: readonly string[]
-  /** Record entry to bring into view: the command that made the conversation message of this request id. */
-  readonly focus?: { readonly sessionId: string; readonly request: string; readonly serial: number }
+  /** Record entry to bring into view: the command behind a conversation message, named by its request id or by its text. */
+  readonly focus?: { readonly sessionId: string; readonly serial: number } & FocusTarget
 }
 
 interface QueuedNote extends WorkspaceNote {
@@ -244,10 +250,10 @@ export class LiveController implements Observable<LiveCallState> {
   /**
    * Ask the session's voice assistant page to show the command behind a conversation message.
    * @param sessionId - session of the message.
-   * @param request - request id of the message.
+   * @param target - request id of a message that began work, or text of a message added to work.
    */
-  focusEntry(sessionId: string, request: string): void {
-    this.publish({ focus: { sessionId, request, serial: (this.state.focus?.serial ?? 0) + 1 } })
+  focusEntry(sessionId: string, target: FocusTarget): void {
+    this.publish({ focus: { sessionId, serial: (this.state.focus?.serial ?? 0) + 1, ...target } })
   }
 
   /**
@@ -504,7 +510,7 @@ export class LiveController implements Observable<LiveCallState> {
 
   /**
    * Hand queued notes to the model once no exchange is open and its speech has played; announcements also wait for
-   * the user to be silent for {@link USER_QUIET_MS}. Notes handed over together travel as one.
+   * the user to be silent for {@link USER_QUIET_MS}.
    */
   private flushNotes(): void {
     this.cancelFlush?.()
@@ -518,23 +524,25 @@ export class LiveController implements Observable<LiveCallState> {
     const userQuiet = now - this.userActiveAt >= USER_QUIET_MS
     const firstAnnouncement = this.notes.findIndex(note => note.announce)
     const count = !modelQuiet ? 0 : userQuiet || firstAnnouncement === -1 ? this.notes.length : firstAnnouncement
-    if (count > 0) {
-      const batch = this.notes.slice(0, count)
-      const announce = batch.some(note => note.announce)
-      const work = this.state.work[sessionId]
-      const sent = this.session?.note?.({
-        text: batch.map(note => note.text).join('\n'),
-        announce,
-        state: work === undefined ? '' : describeWork(work),
-      })
-      if (sent === true) {
-        this.notes.splice(0, count)
-        if (announce) this.exchange()
-      } else if (this.session?.note === undefined) {
-        this.notes = []
-      }
-    }
+    if (count > 0 && this.session?.note === undefined) this.notes = []
+    else if (count > 0) this.hand(sessionId, this.notes.slice(0, count))
     if (this.notes.length > 0) this.cancelFlush = this.deps.later(NOTE_RETRY_MS, () => { this.flushNotes() })
+  }
+
+  /**
+   * Hand a run of queued notes to the model: the background ones as one note, then the announced ones as another,
+   * so that an announcement never carries what the model should keep to itself.
+   */
+  private hand(sessionId: string, batch: readonly QueuedNote[]): void {
+    const work = this.state.work[sessionId]
+    const state = work === undefined ? '' : describeWork(work)
+    for (const announce of [false, true]) {
+      const part = batch.filter(note => note.announce === announce)
+      if (part.length === 0) continue
+      if (this.session?.note?.({ text: part.map(note => note.text).join('\n'), announce, state }) !== true) return
+      this.notes = this.notes.filter(note => !part.includes(note))
+      if (announce) this.exchange()
+    }
   }
 
   /** The call reached the model for the first time: hand over its memory and mark the call in the record. */

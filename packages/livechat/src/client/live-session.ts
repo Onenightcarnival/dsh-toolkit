@@ -2,7 +2,7 @@
  * One Gemini Live call over its WebSocket: setup, realtime audio in, audio and
  * transcripts out, interruption, function calls, workspace notes, and
  * reconnection with the resumption handle when the server announces or causes
- * a disconnect.
+ * a disconnect, or stops reacting to speech.
  */
 import type { LiveFunctionCall } from '../protocol.ts'
 import { base64ToBytes, bytesToBase64 } from './base64.ts'
@@ -61,6 +61,41 @@ const MAX_RECONNECTS = 3
 const RECONNECT_DELAY_MS = 600
 /** A ticket this close to expiry is not reused. */
 const TICKET_MARGIN_MS = 60_000
+/** Microphone level that counts as voiced, as RMS of full scale. */
+const VOICED_RMS = 0.02
+/** Voiced audio that counts as an utterance, in milliseconds. */
+const UTTERANCE_MS = 700
+/**
+ * Silence after an utterance, in milliseconds, after which a server that has sent nothing since the utterance began
+ * counts as stalled. A healthy server reports voice activity, a transcript or a reply well within it.
+ */
+export const STALL_MS = 6000
+/** Shortest time between two recoveries from a stall: a sound the server rightly ignores does not reconnect in a loop. */
+export const STALL_COOLDOWN_MS = 30_000
+/** Longest stretch of microphone audio sent again after a recovery, in milliseconds. */
+const REPLAY_MS = 15_000
+
+/** Microphone audio since the user began to speak, while the server has sent nothing. */
+interface Utterance {
+  voicedMs: number
+  lastVoicedAt: number
+  /** Total length of `chunks`, in milliseconds. */
+  ms: number
+  chunks: Uint8Array[]
+}
+
+/** RMS level of 16-bit little-endian PCM, as a fraction of full scale. */
+function level(pcm: Uint8Array): number {
+  const view = new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+  const samples = Math.floor(pcm.byteLength / 2)
+  if (samples === 0) return 0
+  let sum = 0
+  for (let index = 0; index < samples; index += 1) {
+    const sample = view.getInt16(index * 2, true) / 32768
+    sum += sample * sample
+  }
+  return Math.sqrt(sum / samples)
+}
 
 interface ServerContent {
   modelTurn?: { parts?: Array<{ inlineData?: { mimeType?: unknown; data?: unknown } }> }
@@ -117,6 +152,11 @@ export class LiveSession {
   private reconnects = 0
   /** Function calls the model made and has not withdrawn. */
   private readonly calls = new Set<string>()
+  /** The utterance the server has not reacted to yet. */
+  private utterance: Utterance | undefined
+  /** Audio to send again once the recovered connection is live. */
+  private replay: Uint8Array[] | undefined
+  private recoveredAt = Number.NEGATIVE_INFINITY
 
   constructor(deps: LiveSessionDeps) {
     this.deps = deps
@@ -144,7 +184,42 @@ export class LiveSession {
    */
   sendAudio(pcm: Uint8Array): void {
     if (!this.ready) return
+    this.transmit(pcm)
+    this.watch(pcm)
+  }
+
+  private transmit(pcm: Uint8Array): void {
     this.socket?.send(JSON.stringify({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: INPUT_MIME } } }))
+  }
+
+  /**
+   * Follow the microphone for an utterance the server does not react to. The provider at times stops processing a
+   * connection without closing it; a new connection that resumes the session hears again, and the utterance is sent to it.
+   */
+  private watch(pcm: Uint8Array): void {
+    const now = this.deps.now()
+    const voiced = level(pcm) >= VOICED_RMS
+    if (this.utterance === undefined) {
+      if (!voiced) return
+      this.utterance = { voicedMs: 0, lastVoicedAt: now, ms: 0, chunks: [] }
+    }
+    const utterance = this.utterance
+    const ms = pcm.byteLength / 2 / (INPUT_SAMPLE_RATE / 1000)
+    utterance.chunks.push(pcm)
+    utterance.ms += ms
+    while (utterance.ms > REPLAY_MS && utterance.chunks.length > 1) {
+      utterance.ms -= (utterance.chunks.shift() as Uint8Array).byteLength / 2 / (INPUT_SAMPLE_RATE / 1000)
+    }
+    if (voiced) {
+      utterance.voicedMs += ms
+      utterance.lastVoicedAt = now
+    }
+    if (now - utterance.lastVoicedAt < STALL_MS) return
+    this.utterance = undefined
+    if (utterance.voicedMs < UTTERANCE_MS || now - this.recoveredAt < STALL_COOLDOWN_MS) return
+    this.recoveredAt = now
+    this.replay = utterance.chunks
+    this.resume()
   }
 
   /**
@@ -240,11 +315,15 @@ export class LiveSession {
   }
 
   private receive(message: ServerMessage): void {
+    // Any message shows that the server processes the connection.
+    this.utterance = undefined
     if (message.setupComplete !== undefined) {
       this.ready = true
       this.everLive = true
       this.reconnects = 0
       this.deps.onState('live')
+      for (const chunk of this.replay ?? []) this.transmit(chunk)
+      this.replay = undefined
     }
     const update = message.sessionResumptionUpdate
     if (update?.resumable === true && typeof update.newHandle === 'string' && update.newHandle !== '') this.handle = update.newHandle
@@ -277,6 +356,7 @@ export class LiveSession {
   /** The server announced the end of this connection: move to a new one that resumes the session. */
   private resume(): void {
     this.ready = false
+    this.utterance = undefined
     this.release()
     this.deps.onState('reconnecting')
     void this.connect()
