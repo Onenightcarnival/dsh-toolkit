@@ -387,3 +387,67 @@ test('who asks for a stop decides whether the assistant speaks of it', async () 
   assert.deepEqual((await stuck.tracker.wait(SESSION, 0, 0)).events.at(-1)?.speak, undefined)
   assert.equal(stuck.record.at(-1), 'notice:stuck:@dsh-livechat:r1')
 })
+
+test('a typed message queued behind the assistant\'s turn gets its own outcome, and the assistant speaks of its own turn only', async () => {
+  const h = harness()
+  await h.tracker.start(SESSION, '写一段三国演义书评')
+  h.turn('start')
+  h.tracker.onEvent(SESSION, { type: 'user/message', data: { content: [{ type: 'text', text: '写一段三国演义书评' }], source: { kind: 'user', rpcId: 'dsh-livechat:r1' } } })
+  await h.tracker.add(SESSION, '改成水浒传')
+  // The user types while the turn runs: the message waits in the queue.
+  h.session.queued = 1
+  h.says('水浒传书评：聚义与招安。')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.phase, 'running', 'the queued message keeps the work going')
+  h.turn('start')
+  h.types('顺便看一下数据库插件有哪些数据源')
+  const between = (await h.tracker.wait(SESSION, 0, 0)).work
+  assert.equal(between.origin, 'screen')
+  assert.equal(between.instruction, '顺便看一下数据库插件有哪些数据源')
+  assert.deepEqual(between.result, { kind: 'done', text: '水浒传书评：聚义与招安。', time: between.result?.time })
+  h.says('已配置 5 个数据源。')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  const events = (await h.tracker.wait(SESSION, 0, 0)).events
+  assert.deepEqual(events.map(event => `${event.kind}:${String(event.speak === true)}:${event.text ?? ''}`), [
+    'started:false:写一段三国演义书评',
+    'merged:false:改成水浒传',
+    'done:true:水浒传书评：聚义与招安。',
+    'typed:false:顺便看一下数据库插件有哪些数据源',
+    'done:false:已配置 5 个数据源。',
+  ])
+  // The typed message and its outcome are not linked to the assistant's message.
+  assert.deepEqual(h.record, [
+    'action:start:写一段三国演义书评@dsh-livechat:r1',
+    'action:add:改成水浒传@dsh-livechat:r1',
+    'notice:done:水浒传书评：聚义与招安。@dsh-livechat:r1',
+    'notice:typed:顺便看一下数据库插件有哪些数据源',
+    'notice:done:已配置 5 个数据源。',
+  ])
+})
+
+test('a turn no message opens keeps the origin of the turn before it', async () => {
+  const h = harness()
+  await h.tracker.start(SESSION, '在后台跑测试，跑完告诉我')
+  h.turn('start')
+  h.says('已在后台启动。')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  // The background job finishes and its notice opens a turn by itself.
+  h.turn('start')
+  h.tracker.onEvent(SESSION, { type: 'user/message', data: { content: [{ type: 'text', text: 'job finished' }], source: { kind: 'job' } } })
+  h.says('测试全部通过。')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  const events = (await h.tracker.wait(SESSION, 0, 0)).events
+  assert.deepEqual(events.map(event => `${event.kind}:${String(event.speak === true)}`), ['started:false', 'done:true', 'started:false', 'done:true'])
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).work.instruction, '在后台跑测试，跑完告诉我')
+  // A message the user then types opens a turn of the user's own.
+  h.turn('start')
+  h.types('把报告发我')
+  h.says('报告在 out/report.md。')
+  h.turn('end')
+  await h.advance(POLL_MS)
+  assert.equal((await h.tracker.wait(SESSION, 0, 0)).events.at(-1)?.speak, undefined)
+})

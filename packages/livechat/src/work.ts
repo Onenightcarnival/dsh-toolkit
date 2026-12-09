@@ -4,9 +4,12 @@
  * over it. Every change is an event in the session's sequence; the changes
  * that alter the state of the work also enter the session's voice record.
  *
- * Work belongs to the voice assistant once it gave an instruction to it, and
- * to the user on screen otherwise. The assistant speaks of the outcome of its
- * own work and of a stop asked by voice; everything else it only takes note of.
+ * Each turn has an origin: the voice assistant's once it gave an instruction
+ * to the turn, the user's when a message typed on screen opened it, and the
+ * previous turn's when no message opened it. The outcome of every turn is
+ * reported with its own origin, also when the next queued input follows at
+ * once. The assistant speaks of the outcome of its own turns and of a stop
+ * asked by voice; everything else it only takes note of.
  *
  * A stop cancels the turn, drops the queued inputs and kills the session's
  * background jobs, repeats that while anything is left, and is reported as
@@ -96,9 +99,12 @@ interface Ending {
 
 interface Entry {
   phase: WorkPhase
+  /** Origin of the current turn. */
   origin: WorkOrigin
-  /** Request id of the conversation message that began the current work, when the voice assistant sent it. */
+  /** Request id of the conversation message that began the current turn, when the voice assistant sent it. */
   request: string | undefined
+  /** User messages the current turn has taken. */
+  turnMessages: number
   /** Who asked for the stop under way. */
   stopBy: WorkOrigin | undefined
   instruction: string
@@ -156,16 +162,20 @@ function assistantSummary(data: unknown): { text: string; tools: string } {
   return { text: texts.join('\n'), tools: tools.join(', ') }
 }
 
-/** Text of a message the user sent on screen; undefined for a message of another source or of the voice assistant. */
-function typedText(data: unknown): string | undefined {
+/**
+ * A user message of a session event: whether the voice assistant sent it, and its text.
+ * @returns undefined for a message of another source, such as a background job's notice.
+ */
+function userMessage(data: unknown): { voice: boolean; text: string } | undefined {
   const { source, content } = (data ?? {}) as { source?: { kind?: unknown; rpcId?: unknown }; content?: unknown }
-  if (source?.kind !== 'user' || (typeof source.rpcId === 'string' && source.rpcId.startsWith(REQUEST_PREFIX))) return undefined
+  if (source?.kind !== 'user') return undefined
+  const voice = typeof source.rpcId === 'string' && source.rpcId.startsWith(REQUEST_PREFIX)
   const texts: string[] = []
   for (const block of Array.isArray(content) ? content as unknown[] : []) {
     const { type, text } = block as { type?: unknown; text?: unknown }
     if (type === 'text' && typeof text === 'string' && text.trim() !== '') texts.push(text.trim())
   }
-  return texts.join('\n')
+  return { voice, text: texts.join('\n') }
 }
 
 function endingOf(data: unknown): Ending {
@@ -229,6 +239,7 @@ export class WorkTracker {
     entry.phase = 'running'
     entry.origin = 'voice'
     entry.request = request
+    entry.turnMessages = 0
     entry.instruction = instruction
     entry.progress = ''
     entry.output = ''
@@ -295,14 +306,29 @@ export class WorkTracker {
     const entry = this.entries.get(sessionId)
     if (entry === undefined) return
     if (event.type === 'turn/start') {
-      entry.ending = undefined
+      this.carryOver(sessionId, entry)
       if (entry.phase === 'idle' && entry.submitting === 0 && !this.guard(sessionId, entry)) this.begin(sessionId, entry)
     } else if (event.type === 'user/message') {
-      const text = typedText(event.data)
-      if (text === undefined || text === '') return
+      const message = userMessage(event.data)
+      if (message === undefined) return
+      this.carryOver(sessionId, entry)
+      const opens = entry.turnMessages === 0
+      entry.turnMessages += 1
+      if (message.voice) {
+        entry.origin = 'voice'
+        return
+      }
+      if (message.text === '') return
       if (entry.phase === 'idle' && entry.submitting === 0 && !this.guard(sessionId, entry)) this.begin(sessionId, entry)
-      if (entry.instruction === '') entry.instruction = text
-      this.emit(sessionId, entry, 'typed', text, { entry: this.notice('typed', text, entry) })
+      // A typed message that opens a turn makes the turn the user's; one that joins a turn leaves its origin.
+      if (opens) {
+        entry.origin = 'screen'
+        entry.request = undefined
+        entry.instruction = message.text
+      } else if (entry.instruction === '') {
+        entry.instruction = message.text
+      }
+      this.emit(sessionId, entry, 'typed', message.text, { entry: this.notice('typed', message.text, entry) })
     } else if (event.type === 'assistant/message') {
       if (entry.phase === 'idle' || (event.data as { interrupted?: unknown } | undefined)?.interrupted === true) return
       const { text, tools } = assistantSummary(event.data)
@@ -345,7 +371,7 @@ export class WorkTracker {
     let entry = this.entries.get(sessionId)
     if (entry === undefined) {
       entry = {
-        phase: 'idle', origin: 'screen', request: undefined, stopBy: undefined,
+        phase: 'idle', origin: 'screen', request: undefined, turnMessages: 0, stopBy: undefined,
         instruction: '', progress: '', output: '', ending: undefined, result: undefined, events: [], seq: 0,
         waiters: new Set(), timer: undefined, submitting: 0, jobs: 0, stopAt: 0, cancelAt: 0, stopJobs: false, quietReads: 0, guardUntil: 0,
         reading: undefined, touched: this.deps.now(),
@@ -411,12 +437,12 @@ export class WorkTracker {
     return true
   }
 
-  /** Work that began on screen or by itself. */
+  /**
+   * Work that began on screen or by itself. A turn no message opens, such as one a finished background job opens,
+   * keeps the origin and the instruction of the turn before it.
+   */
   private begin(sessionId: string, entry: Entry): void {
     entry.phase = 'running'
-    entry.origin = 'screen'
-    entry.request = undefined
-    entry.instruction = ''
     entry.progress = ''
     entry.output = ''
     entry.result = undefined
@@ -441,23 +467,41 @@ export class WorkTracker {
     return 'merged'
   }
 
-  /** The work is over: record how it ended and return to `idle`. */
+  /**
+   * A turn ended while more input waited, and the next turn takes over: report how the ended one went first.
+   * During a stop nothing is reported before the stop is confirmed.
+   */
+  private carryOver(sessionId: string, entry: Entry): void {
+    const { ending } = entry
+    entry.ending = undefined
+    if (ending !== undefined && (entry.phase === 'running' || entry.phase === 'waiting')) this.conclude(sessionId, entry, ending, undefined)
+  }
+
+  /**
+   * Report how a turn ended, with the turn's own origin.
+   * The assistant speaks of a stop it asked for, and of how its own turn ended unless the user stopped it on screen.
+   */
+  private conclude(sessionId: string, entry: Entry, ending: Ending, stopBy: WorkOrigin | undefined): void {
+    const text = ending.kind === 'done' ? entry.output : ending.text
+    const speak = ending.kind === 'stopped' ? stopBy === 'voice' : entry.origin === 'voice' && stopBy !== 'screen'
+    entry.progress = ''
+    entry.output = ''
+    entry.turnMessages = 0
+    entry.result = { kind: ending.kind, text, time: this.deps.now() }
+    this.emit(sessionId, entry, ending.kind, text, { speak, entry: this.notice(ending.kind, text, entry) })
+  }
+
+  /** The work is over: report how its last turn ended and return to `idle`. */
   private settle(sessionId: string, entry: Entry): void {
     const stopBy = entry.phase === 'stopping' || entry.phase === 'stuck' ? entry.stopBy : undefined
     const ending = entry.ending ?? { kind: stopBy === undefined ? 'done' : 'stopped', text: '' }
     if (stopBy !== undefined && entry.stopJobs) entry.guardUntil = this.deps.now() + STOP_AFTERMATH_MS
-    const text = ending.kind === 'done' ? entry.output : ending.text
-    // The assistant speaks of a stop it asked for, and of how its own work ended unless the user stopped it on screen.
-    const speak = ending.kind === 'stopped' ? stopBy === 'voice' : entry.origin === 'voice' && stopBy !== 'screen'
     entry.timer?.()
     entry.timer = undefined
     entry.phase = 'idle'
     entry.stopBy = undefined
-    entry.progress = ''
-    entry.output = ''
     entry.ending = undefined
-    entry.result = { kind: ending.kind, text, time: this.deps.now() }
-    this.emit(sessionId, entry, ending.kind, text, { speak, entry: this.notice(ending.kind, text, entry) })
+    this.conclude(sessionId, entry, ending, stopBy)
   }
 
   private schedule(sessionId: string, entry: Entry, ms: number): void {

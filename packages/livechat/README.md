@@ -44,6 +44,7 @@ Turn detection, interruption and replies are done by the model on the server. On
 |---|---|
 | Result | When a task the voice assistant handed over ends, it tells the outcome once neither side is speaking. An outcome that arrives outside a call is told when the next call of the session connects |
 | Tasks the user starts | Messages the user sends in the conversation and their outcomes reach the voice assistant as background notes. It does not bring them up; it answers when asked |
+| Origin | Decided per turn: a turn the voice assistant gave an instruction to is the assistant's; a turn a typed message opened is the user's; a turn no message opened, such as one that starts by itself when a background job ends, keeps the origin of the turn before it. A queued message becomes a turn of its own after the turn before it ends, and each outcome is reported apart |
 | Approval or question | Handled in the conversation; the call is not affected. When a task the voice assistant handed over waits for a response, it reminds the user to look at the screen |
 | Stop | The cancellation is repeated until the session shows no running turn, no queued input and no running job; "Stopped" is shown after that confirmation. The voice assistant tells the outcome of a stop asked by voice; a stop pressed on screen is confirmed on screen only |
 | Stop not confirmed | After 10 seconds the task state shows "Could not stop; the task is still running" with "Try again" |
