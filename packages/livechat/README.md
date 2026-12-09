@@ -72,6 +72,7 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 
 - The arrow at the right of a command or a task change scrolls the conversation to its message: an "Added" entry points at the message it added, the others at the message that began the task. It works when the voice assistant sent that message and the conversation has it rendered.
 - "From the voice assistant" and "Added by the voice assistant" in the conversation open the "Voice assistant" page at the matching entry.
+- Instructions and task results show as plain text without Markdown marks, at most three lines; the conversation holds the full content.
 - "Clear record" removes the session's record and the voice assistant's memory of the session.
 
 ## Memory

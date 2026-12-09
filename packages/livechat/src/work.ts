@@ -19,6 +19,7 @@ import {
   type ActionEntry, type NoticeEntry, type NoticeKind, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
   type WorkPhase, type WorkSnapshot,
 } from './protocol.ts'
+import { plainText } from './text.ts'
 
 /** A command the session did not take. */
 export class WorkError extends Error {
@@ -133,9 +134,9 @@ function clip(text: string, limit: number): string {
   return text.length <= limit ? text : `${text.slice(0, limit)}…`
 }
 
-/** Text for the voice record: a Markdown link is kept as its label. */
+/** Text for the voice record: Markdown without its marks. */
 function plain(text: string): string {
-  return clip(text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, '$1'), MAX_RECORD_CHARS)
+  return clip(plainText(text), MAX_RECORD_CHARS)
 }
 
 function reason(error: unknown): string {

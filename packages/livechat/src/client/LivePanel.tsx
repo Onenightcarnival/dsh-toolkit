@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { LiveCallState, LiveController, LiveEntry } from './controller.ts'
+import { plainText } from '../text.ts'
 import type { LiveKey, Translate } from './locales.ts'
 import { WorkStrip } from './WorkStrip.tsx'
 
@@ -70,7 +71,7 @@ function Row({ entry, t, flash, jump }: { entry: LiveEntry; t: Translate; flash:
       data-flash={entry.id === flash}
     >
       <span className="dsh-livechat-label">{label}</span>
-      {entry.text !== '' && <span className="dsh-livechat-text">{entry.text}</span>}
+      {entry.text !== '' && <span className="dsh-livechat-text">{plainText(entry.text)}</span>}
       {request !== undefined && (
         <button
           type="button"

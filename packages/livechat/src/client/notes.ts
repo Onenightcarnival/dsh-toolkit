@@ -5,6 +5,7 @@
  */
 import { NOTE_ANNOUNCE, NOTE_PREFIX, STATE_HEADING } from '../instructions.ts'
 import type { RecordEntry, WorkAction, WorkEvent, WorkOutcome, WorkSnapshot } from '../protocol.ts'
+import { plainText } from '../text.ts'
 
 /** One workspace note for the live model. */
 export interface WorkspaceNote {
@@ -18,8 +19,8 @@ const MAX_NOTE_RESULT = 1500
 const MAX_NOTE_INSTRUCTION = 300
 
 function clip(text: string, limit: number): string {
-  // A Markdown link is spoken as its label.
-  const flat = text.replace(/\[([^\]\n]+)\]\((?:<[^>\n]*>|[^)\n]*)\)/g, '$1').replace(/\s+/g, ' ').trim()
+  // Markdown marks are not spoken.
+  const flat = plainText(text).replace(/\s+/g, ' ').trim()
   return flat.length <= limit ? flat : `${flat.slice(0, limit)}…`
 }
 

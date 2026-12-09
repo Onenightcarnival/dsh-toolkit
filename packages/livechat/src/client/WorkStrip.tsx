@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import type { LiveCallState, LiveController } from './controller.ts'
+import { plainText } from '../text.ts'
 import type { Translate } from './locales.ts'
 
 export interface WorkStripProps {
@@ -11,9 +12,9 @@ export interface WorkStripProps {
   readonly state: LiveCallState
 }
 
-/** First line of a text. */
+/** First line of a text, without Markdown marks. */
 function headline(text: string): string {
-  return text.split('\n', 1)[0]?.trim() ?? ''
+  return plainText(text).split('\n', 1)[0]?.trim() ?? ''
 }
 
 export function WorkStrip({ sessionId, t, controller, state }: WorkStripProps): ReactElement | null {
