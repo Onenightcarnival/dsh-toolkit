@@ -1,15 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { CaptureOptions } from '../../voice/src/client/capture.ts'
-import { LiveController, type LiveDeps, type SessionEvents, type SessionLike } from '../src/client/controller.ts'
-import { DEFAULT_SETTINGS, type LiveStatus, type TranscriptEntry } from '../src/protocol.ts'
+import { LiveController, PROGRESS_NOTE_MS, USER_QUIET_MS, type LiveDeps, type SessionEvents, type SessionLike } from '../src/client/controller.ts'
+import {
+  DEFAULT_SETTINGS, type LiveStatus, type TranscriptEntry, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOutcome, type WorkSnapshot,
+} from '../src/protocol.ts'
 
 const STATUS: LiveStatus = {
   ok: true,
   configured: true,
   credentials: ['GOOGLE_API_KEY'],
   providers: { gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] } },
+  tasks: true,
   settings: DEFAULT_SETTINGS,
+}
+
+const IDLE: WorkSnapshot = { phase: 'idle', instruction: '', progress: '', jobs: 0, seq: 0 }
+
+function event(seq: number, kind: WorkEventKind, text?: string): WorkEvent {
+  return { seq, kind, time: 0, ...(text === undefined ? {} : { text }) }
 }
 
 type Events = SessionEvents
@@ -21,6 +30,15 @@ interface Harness {
   player: { playing: boolean; idle?: () => void }
   timers: Array<() => void>
   shown: { value: boolean }
+  clock: { value: number }
+  /** Commands the controller sent, as `action:instruction`. */
+  commands: string[]
+  /** What the next command returns. */
+  reply: { work: WorkSnapshot; outcome: WorkOutcome }
+  /** Whether the session takes a note. */
+  takesNotes: { value: boolean }
+  /** Answer the held work read. */
+  push(work: WorkSnapshot, events?: readonly WorkEvent[]): Promise<void>
   /** Events of the latest session. */
   events(): Events
   /** Feed one 20 ms microphone frame. */
@@ -36,7 +54,12 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
   const shown = { value: false }
   let capture: CaptureOptions | undefined
   let events: Events | undefined
-  let clock = 1000
+  const clock = { value: 1000 }
+  const commands: string[] = []
+  const takesNotes = { value: true }
+  let work = IDLE
+  const held: Array<(value: { work: WorkSnapshot; events: readonly WorkEvent[] }) => void> = []
+  const h = { reply: { work: IDLE, outcome: 'none' as WorkOutcome } }
   const controller = new LiveController({
     createCapture: () => ({
       start: async (options) => { capture = options },
@@ -64,29 +87,52 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
         stop: () => { log.push('session.stop') },
         sendAudio: (pcm) => { log.push(`send:${String(pcm.length)}`) },
         pauseAudio: () => { log.push('pause') },
+        respond: (call, response) => { log.push(`respond:${call.name}:${String(response.result)}`) },
+        note: (note) => {
+          if (takesNotes.value) log.push(`note${note.announce ? '!' : ''}:${note.text}`)
+          return takesNotes.value
+        },
       }
+    },
+    work: async (_session, _after, waitMs, signal) => waitMs === 0
+      ? { work, events: [] }
+      : await new Promise((resolve, reject) => {
+        held.push(resolve)
+        signal.addEventListener('abort', () => { reject(new Error('aborted')) })
+      }),
+    command: async (_session: string, action: WorkAction, instruction?: string) => {
+      commands.push(instruction === undefined ? action : `${action}:${instruction}`)
+      work = h.reply.work
+      return h.reply
     },
     status: async () => STATUS,
     transcript: async () => [],
     appendTranscript: async (session, entries) => { stored.push({ session, entries }) },
     clearTranscript: async (session) => { log.push(`clear:${session}`) },
     isShown: () => shown.value,
-    now: () => clock++,
+    now: () => clock.value,
     later: (_ms, run) => {
       timers.push(run)
       return () => undefined
     },
     ...overrides,
   })
-  return {
-    controller, log, stored, player, timers, shown,
+  const settle = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve() }
+  return Object.assign(h, {
+    controller, log, stored, player, timers, shown, clock, commands, takesNotes,
     events: () => {
       assert.ok(events)
       return events
     },
     frame: () => { capture?.onFrame(new Float32Array(320).fill(0.5)) },
-    settle: async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve() },
-  }
+    settle,
+    push: async (next: WorkSnapshot, list: readonly WorkEvent[] = []) => {
+      await settle()
+      work = next
+      held.shift()?.({ work: next, events: list })
+      await settle()
+    },
+  })
 }
 
 async function live(overrides: Partial<LiveDeps> = {}): Promise<Harness> {
@@ -99,7 +145,9 @@ async function live(overrides: Partial<LiveDeps> = {}): Promise<Harness> {
 test('a call needs a configured key', async () => {
   const h = harness({ status: async () => ({ ...STATUS, configured: false }) })
   await h.controller.start('s1')
-  assert.deepEqual(h.controller.getSnapshot(), { phase: 'idle', muted: false, speaking: false, transcripts: {}, error: { code: 'unconfigured', detail: 'GOOGLE_API_KEY' } })
+  assert.deepEqual(h.controller.getSnapshot(), {
+    phase: 'idle', muted: false, speaking: false, transcripts: {}, work: {}, composers: [], error: { code: 'unconfigured', detail: 'GOOGLE_API_KEY' },
+  })
 })
 
 test('a microphone failure ends the attempt with its reason', async () => {
@@ -149,10 +197,10 @@ test('transcripts accumulate per side and are stored when the turn completes', a
   onTranscript('model', '是晴天。')
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1, [
     { role: 'user', text: '今天天气怎么样', time: 1000, open: true },
-    { role: 'model', text: '今天是晴天。', time: 1001, open: true },
+    { role: 'model', text: '今天是晴天。', time: 1000, open: true },
   ])
   onTurnComplete()
-  const closed = [{ role: 'user', text: '今天天气怎么样', time: 1000 }, { role: 'model', text: '今天是晴天。', time: 1001 }]
+  const closed = [{ role: 'user', text: '今天天气怎么样', time: 1000 }, { role: 'model', text: '今天是晴天。', time: 1000 }]
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1, closed)
   assert.deepEqual(h.stored, [{ session: 's1', entries: closed }])
   onTranscript('user', '谢谢')
@@ -169,7 +217,7 @@ test('an interruption silences playback and marks the cut-off reply', async () =
   assert.equal(h.controller.getSnapshot().speaking, false)
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1, [
     { role: 'user', text: '讲个故事', time: 1000 },
-    { role: 'model', text: '从前有座山', time: 1001, interrupted: true },
+    { role: 'model', text: '从前有座山', time: 1000, interrupted: true },
   ])
 })
 
@@ -190,7 +238,8 @@ test('stop ends the call and later events are ignored', async () => {
   h.controller.stop()
   events.onTranscript('user', '迟到的文字')
   events.onState('reconnecting')
-  assert.deepEqual(h.controller.getSnapshot(), { phase: 'idle', muted: false, speaking: false, transcripts: {} })
+  await h.settle()
+  assert.deepEqual(h.controller.getSnapshot(), { phase: 'idle', muted: false, speaking: false, transcripts: {}, work: { s1: IDLE }, composers: [] })
   assert.ok(h.log.includes('session.stop'))
 })
 
@@ -282,4 +331,157 @@ test('a call whose control unmounted stays while its session is shown and ends o
   h.shown.value = false
   h.timers.shift()?.()
   assert.equal(h.controller.getSnapshot().phase, 'idle')
+})
+
+const RUNNING: WorkSnapshot = { phase: 'running', instruction: '整理下载目录', progress: '', jobs: 0, seq: 1 }
+
+function call(name: string, instruction?: string): { id: string; name: string; args: Record<string, unknown> } {
+  return { id: `call-${name}`, name, args: instruction === undefined ? {} : { instruction } }
+}
+
+/** Notes and function replies the session received. */
+function told(h: Harness): string[] {
+  return h.log.filter(entry => entry.startsWith('note') || entry.startsWith('respond'))
+}
+
+test('start_task hands the instruction to the workspace and answers at once', async () => {
+  const h = await live()
+  h.reply = { work: RUNNING, outcome: 'started' }
+  h.events().onFunctionCall(call('start_task', ' 整理下载目录 '))
+  await h.settle()
+  assert.deepEqual(h.commands, ['start:整理下载目录'])
+  assert.deepEqual(told(h), ['respond:start_task:Started. The agent is working; the workspace reports the outcome later.'])
+  assert.equal(h.controller.getSnapshot().work.s1?.phase, 'running')
+  // The event behind the reply is not told a second time.
+  await h.push(RUNNING, [event(1, 'started', '整理下载目录')])
+  assert.equal(told(h).length, 1)
+})
+
+test('a task function without its instruction is answered without a command', async () => {
+  const h = await live()
+  h.events().onFunctionCall(call('add_to_task'))
+  await h.settle()
+  assert.deepEqual(h.commands, [])
+  assert.deepEqual(told(h), ['respond:add_to_task:The instruction is empty; nothing was taken.'])
+})
+
+test('a command the workspace refuses is answered with its reason', async () => {
+  const h = await live({ command: async () => { throw new Error('tasks are not available in this composition') } })
+  h.events().onFunctionCall(call('start_task', '查资料'))
+  await h.settle()
+  assert.deepEqual(told(h), ['respond:start_task:The workspace did not take the request: tasks are not available in this composition'])
+})
+
+test('a result is announced once the model and the user are silent', async () => {
+  const h = await live()
+  await h.push(RUNNING, [])
+  h.events().onTranscript('user', '顺便问一下')
+  h.events().onAudio(Uint8Array.of(0, 0), 24000)
+  const done: WorkSnapshot = { phase: 'idle', instruction: '整理下载目录', progress: '', jobs: 0, seq: 2, result: { kind: 'done', text: '已整理 12 个文件。', time: 5 } }
+  await h.push(done, [event(2, 'done', '已整理 12 个文件。')])
+  assert.deepEqual(told(h), [], 'the model is speaking')
+  h.player.playing = false
+  h.player.idle?.()
+  h.events().onTurnComplete()
+  assert.deepEqual(told(h), [], 'the user spoke a moment ago')
+  h.clock.value += USER_QUIET_MS
+  h.timers.pop()?.()
+  assert.deepEqual(told(h), ['note!:The work is finished. Result: 已整理 12 个文件。'])
+})
+
+test('background notes wait for the model only, and progress is throttled', async () => {
+  const h = await live()
+  h.events().onTranscript('user', '我还在说话')
+  await h.push({ ...RUNNING, seq: 2 }, [event(2, 'progress', '读取目录')])
+  assert.deepEqual(told(h), ['note:Progress: 读取目录'])
+  await h.push({ ...RUNNING, seq: 3 }, [event(3, 'progress', '移动文件')])
+  assert.equal(told(h).length, 1)
+  h.clock.value += PROGRESS_NOTE_MS
+  await h.push({ ...RUNNING, seq: 4 }, [event(4, 'progress', '写入报告')])
+  assert.deepEqual(told(h).slice(1), ['note:Progress: 写入报告'])
+})
+
+test('a stop asked by voice is confirmed by voice once the workspace confirms it', async () => {
+  const h = await live()
+  await h.push(RUNNING, [])
+  h.reply = { work: { ...RUNNING, phase: 'stopping', seq: 2 }, outcome: 'stopping' }
+  h.events().onFunctionCall(call('stop_task'))
+  await h.settle()
+  assert.deepEqual(h.commands, ['stop'])
+  assert.match(told(h)[0] ?? '', /^respond:stop_task:Stopping; not confirmed yet/)
+  h.clock.value += USER_QUIET_MS
+  const stopped: WorkSnapshot = { phase: 'idle', instruction: '整理下载目录', progress: '', jobs: 0, seq: 3, result: { kind: 'stopped', text: '', time: 9 } }
+  await h.push(stopped, [event(2, 'stopping'), event(3, 'stopped')])
+  assert.deepEqual(told(h).slice(1), ['note!:The work has stopped; nothing is running.'])
+})
+
+test('a stop pressed on screen reaches the model as background', async () => {
+  const h = await live()
+  await h.push(RUNNING, [])
+  h.clock.value += USER_QUIET_MS
+  h.reply = { work: { ...RUNNING, phase: 'stopping', seq: 2 }, outcome: 'stopping' }
+  h.controller.stopWork('s1')
+  await h.settle()
+  assert.deepEqual(h.commands, ['stop'])
+  assert.equal(h.controller.getSnapshot().work.s1?.phase, 'stopping')
+  const stopped: WorkSnapshot = { phase: 'idle', instruction: '整理下载目录', progress: '', jobs: 0, seq: 3, result: { kind: 'stopped', text: '', time: 9 } }
+  await h.push(stopped, [event(2, 'stopping'), event(3, 'stopped')])
+  assert.deepEqual(told(h), ['note:The user pressed the stop button on screen; the work is stopping.', 'note:The work has stopped; nothing is running.'])
+})
+
+test('a stop the host does not take is reported on screen', async () => {
+  const h = harness({ command: async () => { throw new Error('HTTP 503') } })
+  h.controller.attach('s1')
+  await h.settle()
+  h.controller.stopWork('s1')
+  await h.settle()
+  assert.deepEqual(h.controller.getSnapshot().error, { code: 'work', detail: 'HTTP 503' })
+})
+
+test('a result that finds no call is announced when the next call is live', async () => {
+  const h = harness()
+  h.controller.attach('s1')
+  await h.push(RUNNING, [])
+  const failed: WorkSnapshot = { phase: 'idle', instruction: '整理下载目录', progress: '', jobs: 0, seq: 2, result: { kind: 'failed', text: '磁盘已满', time: 5 } }
+  await h.push(failed, [event(2, 'failed', '磁盘已满')])
+  assert.equal(h.controller.getSnapshot().work.s1?.result?.kind, 'failed')
+  h.clock.value += USER_QUIET_MS
+  await h.controller.start('s1')
+  h.events().onState('live')
+  assert.deepEqual(told(h), ['note!:The work failed: 磁盘已满'])
+})
+
+test('a call that goes live while work runs tells the model what runs', async () => {
+  const h = harness()
+  h.controller.attach('s1')
+  await h.push({ ...RUNNING, progress: '读取目录' }, [])
+  await h.controller.start('s1')
+  h.events().onState('live')
+  assert.deepEqual(told(h), ['note:The agent is working on: 整理下载目录. Latest progress: 读取目录'])
+})
+
+test('a note the session cannot take yet is offered again', async () => {
+  const h = await live()
+  h.takesNotes.value = false
+  await h.push({ ...RUNNING, seq: 2 }, [event(2, 'merged', '顺便去重')])
+  assert.deepEqual(told(h), [])
+  h.takesNotes.value = true
+  h.timers.pop()?.()
+  assert.deepEqual(told(h), ['note:Added to the work: 顺便去重'])
+})
+
+test('work is followed while a control is mounted and released with it', async () => {
+  const h = harness()
+  const release = h.controller.attach('s1', false)
+  await h.settle()
+  assert.deepEqual(h.controller.getSnapshot().work, { s1: IDLE })
+  assert.deepEqual(h.controller.getSnapshot().composers, [])
+  const composer = h.controller.attach('s1')
+  assert.deepEqual(h.controller.getSnapshot().composers, ['s1'])
+  composer()
+  assert.deepEqual(h.controller.getSnapshot().composers, [])
+  release()
+  for (const run of h.timers.splice(0)) run()
+  await h.push(RUNNING, [])
+  assert.deepEqual(h.controller.getSnapshot().work, { s1: IDLE }, 'the released read is dropped')
 })

@@ -18,12 +18,24 @@
 .dsh-livechat button[data-kind='stop'] { border-color: rgba(240, 113, 113, 0.6); color: #f07171; }
 .dsh-livechat button[aria-pressed='true'] { background: rgba(127, 127, 127, 0.2); }
 .dsh-livechat-notice { margin: 0; font-size: 12px; opacity: 0.62; }
+.dsh-livechat-work { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 6px 10px; border-radius: 10px; background: rgba(127, 127, 127, 0.12); font-size: 13px; }
+.dsh-livechat-work[data-phase='waiting'], .dsh-livechat-work[data-phase='stuck'], .dsh-livechat-work[data-result='failed'] { background: rgba(226, 160, 63, 0.16); }
+.dsh-livechat-work-mark { flex: none; width: 8px; height: 8px; border-radius: 99px; background: var(--dsw-alias-label-accent, #4d6bfe); animation: dsh-livechat-pulse 1.2s ease-in-out infinite; }
+.dsh-livechat-work[data-phase='waiting'] .dsh-livechat-work-mark, .dsh-livechat-work[data-phase='stuck'] .dsh-livechat-work-mark { background: #e2a03f; animation: none; }
+.dsh-livechat-work-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dsh-livechat-work-detail { margin-left: 10px; font-size: 12px; opacity: 0.62; }
+.dsh-livechat-work-detail[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; }
+.dsh-livechat button:disabled { opacity: 0.5; cursor: default; }
+.dsh-livechat-pill { display: inline-flex; align-items: center; gap: 8px; padding: 3px 4px 3px 10px; border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 99px; font-size: 12px; white-space: nowrap; }
+.dsh-livechat-pill-dot { width: 7px; height: 7px; border-radius: 99px; background: #32c56c; }
+.dsh-livechat-pill button { padding: 3px 10px; border: 1px solid rgba(240, 113, 113, 0.6); border-radius: 99px; background: transparent; color: #f07171; font-size: 12px; cursor: pointer; }
+.dsh-livechat-pill button:disabled { opacity: 0.5; cursor: default; }
 @keyframes dsh-livechat-pulse {
   0%, 100% { transform: scale(0.7); }
   50% { transform: scale(1.25); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .dsh-livechat-dot { animation: none !important; }
+  .dsh-livechat-dot, .dsh-livechat-work-mark { animation: none !important; }
 }
 .dsh-livechat-settings { max-width: 760px; color: inherit; }
 .dsh-livechat-settings h3 { margin: 0; font-size: 18px; }

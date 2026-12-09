@@ -20,6 +20,14 @@ export const LIVE_TRANSCRIPT_API = '/api/dsh-livechat/transcript'
 /** `PUT` `{ name, description }`: the preset's display copy in the interface language. */
 export const LIVE_PRESET_API = '/api/dsh-livechat/preset'
 
+/**
+ * `GET ?session=<id>&after=<seq>&wait=<ms>`: the session's work and its events after `seq`, held up to `wait` ms until one exists.
+ * `POST` `{ session, action, instruction? }`: start, extend or stop the work.
+ */
+export const LIVE_WORK_API = '/api/dsh-livechat/work'
+/** `GET`: the models a task can run on. */
+export const LIVE_MODELS_API = '/api/dsh-livechat/models'
+
 /** Agent preset id that marks a session as a live chat. */
 export const LIVE_PRESET_ID = 'livechat'
 
@@ -30,6 +38,10 @@ export const MAX_TRANSCRIPT_BATCH = 200
 export const MAX_TRANSCRIPT_READ = 1000
 /** Longest text of one transcript entry, in characters. */
 export const MAX_TRANSCRIPT_TEXT = 20_000
+/** Longest task instruction, in characters. */
+export const MAX_WORK_INSTRUCTION = 8000
+/** Longest held work read, in milliseconds. */
+export const MAX_WORK_WAIT_MS = 25_000
 
 /**
  * `unconfigured`: no provider key. `invalid`: malformed request.
@@ -55,11 +67,16 @@ export interface LiveSettings {
   readonly voice: string
   /** System instruction appended to the built-in one; empty for none. */
   readonly instructions: string
+  /** Provider of the model tasks run on; empty keeps the session's model. */
+  readonly taskProvider: string
+  /** Model tasks run on; empty exactly when `taskProvider` is. */
+  readonly taskModel: string
 }
 
 export const DEFAULT_SETTINGS: LiveSettings = {
   provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
+  taskProvider: '', taskModel: '',
 }
 
 export interface QwenAnswer {
@@ -75,6 +92,8 @@ export interface LiveStatus {
   /** Credential references the key is read from, in lookup order. */
   readonly credentials: readonly string[]
   readonly providers: Record<VoiceProvider, { configured: boolean; credentials: readonly string[] }>
+  /** Whether the session's agent takes tasks in this composition. */
+  readonly tasks: boolean
   readonly settings: LiveSettings
 }
 
@@ -108,3 +127,85 @@ export interface LiveTranscriptResponse {
   readonly ok: true
   readonly entries: readonly TranscriptEntry[]
 }
+
+/**
+ * What the session's agent is doing, read from the session itself.
+ * `idle`: nothing runs or is queued. `running`: a turn runs or is queued. `waiting`: the turn waits for an approval or an answer on screen.
+ * `stopping`: a stop was requested and is not yet confirmed. `stuck`: the stop was not confirmed in time; a turn or a background job still runs.
+ */
+export type WorkPhase = 'idle' | 'running' | 'waiting' | 'stopping' | 'stuck'
+
+/**
+ * `started`, `merged`: an instruction entered the session. `progress`: the agent said or did something.
+ * `waiting`, `resumed`: an on-screen request opened or closed. `stopping`: a stop was requested.
+ * `done`, `failed`, `stopped`: the work ended. `stuck`: the stop was not confirmed.
+ */
+export type WorkEventKind = 'started' | 'merged' | 'progress' | 'waiting' | 'resumed' | 'stopping' | 'done' | 'failed' | 'stopped' | 'stuck'
+
+export interface WorkEvent {
+  /** Position in the session's event sequence, from 1. */
+  readonly seq: number
+  readonly kind: WorkEventKind
+  /** Unix milliseconds. */
+  readonly time: number
+  /** Instruction, progress text, result or failure reason, by kind. */
+  readonly text?: string
+}
+
+export interface WorkSnapshot {
+  readonly phase: WorkPhase
+  /** Instructions of the current or latest work, in order; empty when it began outside a call. */
+  readonly instruction: string
+  /** Latest progress text of the current work. */
+  readonly progress: string
+  /** How the latest work ended; absent while one runs and before the first. */
+  readonly result?: { readonly kind: 'done' | 'failed' | 'stopped'; readonly text: string; readonly time: number }
+  /** Background jobs of the session that had not settled at the latest state read. */
+  readonly jobs: number
+  /** `seq` of the latest event; 0 before the first. */
+  readonly seq: number
+}
+
+/** `start`: begin, or merge into running work. `add`: extend running work only. `stop`: cancel and confirm. */
+export type WorkAction = 'start' | 'add' | 'stop'
+
+/**
+ * `started`: new work began. `merged`: the instruction joined running work. `none`: nothing was running.
+ * `stopping`: the stop is under way, or one is and nothing else is accepted. `stuck`: the work could not be stopped and takes nothing.
+ */
+export type WorkOutcome = 'started' | 'merged' | 'none' | 'stopping' | 'stuck'
+
+export interface LiveWorkResponse {
+  readonly ok: true
+  readonly work: WorkSnapshot
+  /** Events after the requested `seq`, oldest first. */
+  readonly events: readonly WorkEvent[]
+  /** Set on `POST`. */
+  readonly outcome?: WorkOutcome
+}
+
+export interface LiveModelGroup {
+  /** Provider id. */
+  readonly id: string
+  readonly name: string
+  readonly models: ReadonlyArray<{ readonly id: string; readonly name: string }>
+}
+
+export interface LiveModelsResponse {
+  readonly ok: true
+  /** Model new sessions use. */
+  readonly default: { readonly provider: string; readonly model: string }
+  readonly groups: readonly LiveModelGroup[]
+}
+
+/** A function call of the live model. */
+export interface LiveFunctionCall {
+  readonly id: string
+  readonly name: string
+  readonly args: Readonly<Record<string, unknown>>
+}
+
+export const START_TASK = 'start_task'
+export const ADD_TO_TASK = 'add_to_task'
+export const STOP_TASK = 'stop_task'
+export const TASK_STATUS = 'task_status'

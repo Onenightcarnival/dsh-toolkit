@@ -1,9 +1,12 @@
 /**
  * One Gemini Live call over its WebSocket: setup, realtime audio in, audio and
- * transcripts out, interruption, and reconnection with the resumption handle
- * when the server announces or causes a disconnect.
+ * transcripts out, interruption, function calls, workspace notes, and
+ * reconnection with the resumption handle when the server announces or causes
+ * a disconnect.
  */
+import type { LiveFunctionCall } from '../protocol.ts'
 import { base64ToBytes, bytesToBase64 } from './base64.ts'
+import { noteTurn, type WorkspaceNote } from './notes.ts'
 
 /** The WebSocket surface the call uses. */
 export interface SocketLike {
@@ -45,6 +48,8 @@ export interface LiveSessionDeps {
   onTranscript(role: 'user' | 'model', text: string): void
   /** The model finished its turn. */
   onTurnComplete(): void
+  /** The model called a function; `respond` answers it. */
+  onFunctionCall(call: LiveFunctionCall): void
 }
 
 /** Sample rate of microphone audio sent to the model. */
@@ -68,6 +73,8 @@ interface ServerContent {
 interface ServerMessage {
   setupComplete?: unknown
   serverContent?: ServerContent
+  toolCall?: { functionCalls?: Array<{ id?: unknown; name?: unknown; args?: unknown }> }
+  toolCallCancellation?: { ids?: unknown }
   sessionResumptionUpdate?: { newHandle?: unknown; resumable?: unknown }
   goAway?: unknown
 }
@@ -108,6 +115,8 @@ export class LiveSession {
   private everLive = false
   private stopped = false
   private reconnects = 0
+  /** Function calls the model made and has not withdrawn. */
+  private readonly calls = new Set<string>()
 
   constructor(deps: LiveSessionDeps) {
     this.deps = deps
@@ -138,6 +147,29 @@ export class LiveSession {
     this.socket?.send(JSON.stringify({ realtimeInput: { audio: { data: bytesToBase64(pcm), mimeType: INPUT_MIME } } }))
   }
 
+  /**
+   * Answer a function call; dropped when the model withdrew the call or the connection is not live.
+   * @param call - the call.
+   * @param response - the function's result.
+   */
+  respond(call: LiveFunctionCall, response: Record<string, unknown>): void {
+    if (!this.ready || !this.calls.delete(call.id)) return
+    this.socket?.send(JSON.stringify({ toolResponse: { functionResponses: [{ id: call.id, name: call.name, response }] } }))
+  }
+
+  /**
+   * Add a workspace note to the conversation: a background note joins the context, an announced one asks for a reply.
+   * @param note - the note.
+   * @returns false while the connection is not live.
+   */
+  note(note: WorkspaceNote): boolean {
+    if (!this.ready || this.socket === undefined) return false
+    this.socket.send(JSON.stringify({
+      clientContent: { turns: [{ role: 'user', parts: [{ text: noteTurn(note) }] }], turnComplete: note.announce },
+    }))
+    return true
+  }
+
   /** Tell the model the microphone stream paused, so it flushes what it buffered. */
   pauseAudio(): void {
     if (!this.ready) return
@@ -164,6 +196,7 @@ export class LiveSession {
 
   private async connect(): Promise<void> {
     const generation = ++this.generation
+    this.calls.clear()
     let ticket = this.ticket
     if (ticket === undefined || ticket.expiresAt - this.deps.now() < TICKET_MARGIN_MS) {
       try {
@@ -204,6 +237,14 @@ export class LiveSession {
     if (update?.resumable === true && typeof update.newHandle === 'string' && update.newHandle !== '') this.handle = update.newHandle
     const content = message.serverContent
     if (content !== undefined) this.receiveContent(content)
+    for (const call of message.toolCall?.functionCalls ?? []) {
+      if (typeof call.id !== 'string' || typeof call.name !== 'string') continue
+      this.calls.add(call.id)
+      const args = typeof call.args === 'object' && call.args !== null ? call.args as Record<string, unknown> : {}
+      this.deps.onFunctionCall({ id: call.id, name: call.name, args })
+    }
+    const withdrawn = message.toolCallCancellation?.ids
+    for (const id of Array.isArray(withdrawn) ? withdrawn as unknown[] : []) this.calls.delete(id as string)
     if (message.goAway !== undefined) this.resume()
   }
 

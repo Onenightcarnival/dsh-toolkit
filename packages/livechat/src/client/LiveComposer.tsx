@@ -3,6 +3,7 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { LiveCallState, LiveController, LiveEntry } from './controller.ts'
 import type { LiveKey, Translate } from './locales.ts'
+import { WorkStrip } from './WorkStrip.tsx'
 
 export interface LiveComposerProps {
   /** Value the composer chain matched: the live chat session. */
@@ -34,9 +35,8 @@ export function LiveComposer({ matched, t, controller }: LiveComposerProps): Rea
   }, [entries])
 
   const shown: LiveCallState = active ? state : { ...state, phase: 'idle', muted: false, speaking: false }
-  const status = state.error === undefined || active
-    ? t(statusKey(shown))
-    : t(`error.${state.error.code}` satisfies LiveKey, { detail: state.error.detail })
+  const failure = state.error === undefined || active || state.error.code === 'work' ? undefined : state.error
+  const status = failure === undefined ? t(statusKey(shown)) : t(`error.${failure.code}` satisfies LiveKey, { detail: failure.detail })
 
   return (
     <div className="dsh-livechat" data-phase={shown.phase} data-speaking={shown.speaking}>
@@ -51,8 +51,9 @@ export function LiveComposer({ matched, t, controller }: LiveComposerProps): Rea
           ))}
         </div>
       )}
+      <WorkStrip sessionId={sessionId} t={t} controller={controller} state={state} />
       <div className="dsh-livechat-bar">
-        <span className="dsh-livechat-status" role="status" data-error={!active && state.error !== undefined}>
+        <span className="dsh-livechat-status" role="status" data-error={failure !== undefined}>
           {active && <span className="dsh-livechat-dot" />}
           {status}
         </span>

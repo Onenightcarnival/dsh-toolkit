@@ -1,36 +1,27 @@
-/** Client of the dsh-livechat host routes. */
 import {
-  LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_PRESET_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API,
-  type QwenAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveToken, type LiveTranscriptResponse, type TranscriptEntry,
+  LIVE_MODELS_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_PRESET_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API,
+  type QwenAnswer, type LiveFailure, type LiveModelsResponse, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type TranscriptEntry, type WorkAction,
 } from '../protocol.ts'
 
 export interface LiveApi {
-  /** Provider readiness and the settings. */
   status(): Promise<LiveStatus>
-  /** Ticket of one connection. */
   token(): Promise<LiveToken>
   qwenAnswer(this: void, sdp: string, signal: AbortSignal): Promise<QwenAnswer>
   saveQwenKey(key: string): Promise<void>
-  /** Store settings fields; omitted fields keep their value. */
   saveSettings(patch: Partial<LiveSettings>): Promise<LiveSettings>
-  /** Report the preset's display copy in the interface language. */
   presetCopy(name: string, description: string): Promise<void>
-  /** Stored transcript of one session. */
   transcript(session: string): Promise<readonly TranscriptEntry[]>
-  /** Remove one session's stored transcript. */
   clearTranscript(session: string): Promise<void>
-  /** Append entries to one session's transcript. */
   appendTranscript(session: string, entries: readonly TranscriptEntry[]): Promise<void>
+  /** A session's work and its events after `after`, held up to `waitMs` until one exists. */
+  work(session: string, after: number, waitMs: number, signal: AbortSignal): Promise<LiveWorkResponse>
+  /** Start, extend or stop a session's work. */
+  command(session: string, action: WorkAction, instruction?: string): Promise<LiveWorkResponse>
+  /** Models a task can run on. */
+  models(): Promise<LiveModelsResponse>
 }
 
-/**
- * Call a JSON route.
- * @param route - route path.
- * @param init - request options.
- * @returns the success body.
- * @throws Error carrying the route's failure reason.
- */
 async function request<Success extends { ok: true }>(route: string, init: RequestInit = {}): Promise<Success> {
   const response = await fetch(route, { credentials: 'same-origin', ...init })
   const body = await response.json().catch(() => null) as Success | LiveFailure | null
@@ -68,4 +59,11 @@ export const liveApi: LiveApi = {
   appendTranscript: async (session, entries) => {
     await request<LiveTranscriptResponse>(LIVE_TRANSCRIPT_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ session, entries }) })
   },
+  work: async (session, after, waitMs, signal) => await request<LiveWorkResponse>(
+    `${LIVE_WORK_API}?session=${encodeURIComponent(session)}&after=${String(after)}&wait=${String(waitMs)}`, { signal },
+  ),
+  command: async (session, action, instruction) => await request<LiveWorkResponse>(
+    LIVE_WORK_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ session, action, ...(instruction === undefined ? {} : { instruction }) }) },
+  ),
+  models: async () => await request<LiveModelsResponse>(LIVE_MODELS_API),
 }

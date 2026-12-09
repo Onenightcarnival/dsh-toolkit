@@ -152,8 +152,8 @@
       "ext": "tgz",
       "title": { "zh": "实时对话", "en": "Live chat" },
       "description": {
-        "zh": "实时对话：一种会话模式，与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；需要所选服务的密钥。",
-        "en": "Full-duplex voice chat with Gemini Live or Qwen-Omni-Realtime. Speak to interrupt a reply. Requires a key for the selected provider."
+        "zh": "实时对话：一种会话模式，与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给会话的智能体；需要所选服务的密钥。",
+        "en": "Full-duplex voice chat with Gemini Live or Qwen-Omni-Realtime. Speak to interrupt a reply; tasks said in the call go to the session's agent. Requires a key for the selected provider."
       }
     },
     {

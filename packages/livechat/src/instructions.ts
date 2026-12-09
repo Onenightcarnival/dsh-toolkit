@@ -1,4 +1,5 @@
-import type { LiveSettings } from './protocol.ts'
+/** System instruction and function declarations of a live chat, shared by the voice services. */
+import { ADD_TO_TASK, START_TASK, STOP_TASK, TASK_STATUS, type LiveSettings } from './protocol.ts'
 
 /** Built-in system instruction of a live chat. */
 const BASE_INSTRUCTIONS = [
@@ -6,6 +7,66 @@ const BASE_INSTRUCTIONS = [
   'Speak naturally and briefly, in the language the user speaks.',
 ].join(' ')
 
-export function liveInstructions(settings: LiveSettings): string {
-  return settings.instructions === '' ? BASE_INSTRUCTIONS : `${BASE_INSTRUCTIONS}\n\n${settings.instructions}`
+/** Prefix of every workspace note a call receives. */
+export const NOTE_PREFIX = '[system note]'
+/** Mark of a note the model tells the user. */
+export const NOTE_ANNOUNCE = '(tell the user)'
+/** Heading of the workspace state a call keeps at the end of the system instruction. */
+export const STATE_HEADING = 'Workspace state'
+
+/**
+ * How workspace notes reach the model: `turns` as conversation turns that start with {@link NOTE_PREFIX},
+ * `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
+ */
+export type NoteChannel = 'turns' | 'state'
+
+const NO_TASK_INSTRUCTIONS = 'You have no tools here: you cannot read files, run commands or browse. Say so when asked to.'
+
+function taskInstructions(channel: NoteChannel): string {
+  return [
+    'You are the dispatcher and the announcer of this workspace. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result the workspace did not report.',
+    `Call ${START_TASK} when the user asks for something that needs the agent. It returns at once: say in one short sentence that the work has started, then keep talking with the user.`,
+    `While work runs, a further request joins it: call ${ADD_TO_TASK}, or ${START_TASK} when unsure. Never refuse because something is running.`,
+    `Call ${STOP_TASK} as soon as the user asks to stop or cancel the work, without asking for confirmation. Say that it has stopped only after the workspace confirms it; until then say that it is stopping. When the workspace reports that the work could not be stopped, say so and point to the stop button on screen.`,
+    `Call ${TASK_STATUS} when the user asks how the work is going.`,
+    channel === 'turns'
+      ? `Turns that start with "${NOTE_PREFIX}" come from the workspace, not from the user; never read them aloud word for word. A note marked "${NOTE_ANNOUNCE}" asks you to tell the user its content now. Any other note is background: do not answer it.`
+      : `The section "${STATE_HEADING}" at the end of these instructions comes from the workspace and is kept current. When a line there is marked "${NOTE_ANNOUNCE}" and you are asked to speak without new user speech, tell the user what that line says.`,
+    'Report results in one or two spoken sentences, outcome first; leave out file paths, code and lists unless the user asks.',
+    'The user interrupting you never stops the work. When the agent waits for an approval or an answer, ask the user to respond on screen; you cannot approve for them.',
+  ].join(' ')
 }
+
+/**
+ * System instruction of a call.
+ * @param settings - extra instructions.
+ * @param notes - how workspace notes reach the model; undefined when the session's agent takes no tasks.
+ * @returns the built-in instruction followed by the extra one.
+ */
+export function liveInstructions(settings: LiveSettings, notes?: NoteChannel): string {
+  const builtIn = `${BASE_INSTRUCTIONS} ${notes === undefined ? NO_TASK_INSTRUCTIONS : taskInstructions(notes)}`
+  return settings.instructions === '' ? builtIn : `${builtIn}\n\n${settings.instructions}`
+}
+
+/** A function a call declares; every one returns at once. */
+export interface TaskFunction {
+  readonly name: string
+  readonly description: string
+  /** Description of the `instruction` argument; absent for a function without arguments. */
+  readonly instruction?: string
+}
+
+export const TASK_FUNCTIONS: readonly TaskFunction[] = [
+  {
+    name: START_TASK,
+    description: 'Hand work to the workspace agent. Returns at once; the outcome arrives later from the workspace. While work runs, the instruction joins it.',
+    instruction: 'Complete, self-contained instruction for the agent, in the user\'s language.',
+  },
+  {
+    name: ADD_TO_TASK,
+    description: 'Add a requirement or a correction to the work the agent is doing. Returns at once.',
+    instruction: 'What to add or change, self-contained.',
+  },
+  { name: STOP_TASK, description: 'Stop the work the agent is doing and drop what is queued. Returns at once; the workspace confirms the stop afterwards.' },
+  { name: TASK_STATUS, description: 'What the agent is doing now, its latest progress, and how the latest work ended.' },
+]

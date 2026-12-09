@@ -3,7 +3,7 @@
  * message of a call. The browser opens the socket with the token; the key
  * stays in the host.
  */
-import { liveInstructions } from './instructions.ts'
+import { liveInstructions, TASK_FUNCTIONS } from './instructions.ts'
 import type { LiveSettings } from './protocol.ts'
 
 /** A provider refusal (`status` set) or a transport failure (`status` absent). */
@@ -90,13 +90,25 @@ export function socketURL(baseURL: string, token: string): string {
   return url.href
 }
 
+/** The task functions as Gemini function declarations. */
+function functionDeclarations(): Array<Record<string, unknown>> {
+  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
+    name,
+    description,
+    ...(instruction === undefined
+      ? {}
+      : { parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING', description: instruction } }, required: ['instruction'] } }),
+  }))
+}
+
 /**
  * First message of a call: audio replies in the configured voice, transcripts
  * of both sides, a sliding context window and resumable sessions.
  * @param settings - model, voice and extra instructions.
+ * @param tasks - whether the session's agent takes tasks; declares the task functions.
  * @returns the `{ setup }` message without a resumption handle.
  */
-export function setupMessage(settings: LiveSettings): Record<string, unknown> {
+export function setupMessage(settings: LiveSettings, tasks: boolean): Record<string, unknown> {
   return {
     setup: {
       model: `models/${settings.model}`,
@@ -104,7 +116,8 @@ export function setupMessage(settings: LiveSettings): Record<string, unknown> {
         responseModalities: ['AUDIO'],
         speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.voice } } },
       },
-      systemInstruction: { parts: [{ text: liveInstructions(settings) }] },
+      systemInstruction: { parts: [{ text: liveInstructions(settings, tasks ? 'turns' : undefined) }] },
+      ...(tasks ? { tools: [{ functionDeclarations: functionDeclarations() }] } : {}),
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       contextWindowCompression: { slidingWindow: {} },

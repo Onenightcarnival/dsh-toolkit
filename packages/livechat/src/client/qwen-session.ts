@@ -1,5 +1,7 @@
+import type { LiveFunctionCall } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
-import type { SessionEvents, SessionLike } from './controller.ts'
+import type { SessionEvents, SessionLike, SessionNote } from './controller.ts'
+import { withState } from './notes.ts'
 
 interface QwenFailure { code?: string; message?: string }
 
@@ -7,6 +9,9 @@ interface QwenEvent {
   type: string
   delta?: string
   transcript?: string
+  call_id?: string
+  name?: string
+  arguments?: string
   response?: { status?: string; status_details?: { error?: QwenFailure } }
   error?: QwenFailure
 }
@@ -19,7 +24,19 @@ function modelError(error?: QwenFailure): string {
   return ['Bailian WebRTC', error?.code, error?.message].filter(Boolean).join(' · ')
 }
 
-/** One Bailian WebRTC call. RTP carries audio and the data channel carries model events. */
+function parseArguments(text: string | undefined): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(text ?? '')
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * One Bailian WebRTC call. RTP carries audio and the data channel carries model events,
+ * function calls and their results. Workspace notes rewrite the state section of the system instruction.
+ */
 export class QwenSession implements SessionLike {
   private readonly abort = new AbortController()
   private peer?: RTCPeerConnection
@@ -32,6 +49,14 @@ export class QwenSession implements SessionLike {
   private muted = false
   private interrupted = false
   private timer?: ReturnType<typeof setTimeout>
+  /** System instruction of the call, without the workspace state. */
+  private instructions?: string
+  /** A response is being generated. */
+  private responding = false
+  /** Function results waiting for the current response to end. */
+  private outputs: Array<{ call_id: string; output: string }> = []
+  /** The state section carries an announcement to withdraw once it is spoken. */
+  private announced?: string
 
   constructor(private readonly events: SessionEvents, private readonly answer: LiveApi['qwenAnswer']) {}
 
@@ -44,6 +69,32 @@ export class QwenSession implements SessionLike {
   setMuted(muted: boolean): void {
     this.muted = muted
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = !muted
+  }
+
+  /** Answer a function call; the result is sent once the response that made the call has ended. */
+  respond(call: LiveFunctionCall, response: Record<string, unknown>): void {
+    this.outputs.push({ call_id: call.id, output: JSON.stringify(response) })
+    this.flushOutputs()
+  }
+
+  /** Rewrite the workspace state; an announced note also asks for a response. */
+  note(note: SessionNote): boolean {
+    if (!this.configured || this.instructions === undefined || this.responding) return false
+    this.send({ type: 'session.update', session: { instructions: withState(this.instructions, note.state, note.announce ? note.text : undefined) } })
+    this.announced = note.announce ? note.state : undefined
+    if (note.announce) this.send({ type: 'response.create' })
+    return true
+  }
+
+  private send(event: Record<string, unknown>): void {
+    if (this.abort.signal.aborted || this.channel?.readyState !== 'open') return
+    this.channel.send(JSON.stringify(event))
+  }
+
+  private flushOutputs(): void {
+    if (this.responding || this.outputs.length === 0) return
+    for (const output of this.outputs.splice(0)) this.send({ type: 'conversation.item.create', item: { type: 'function_call_output', ...output } })
+    this.send({ type: 'response.create' })
   }
 
   private async connect(): Promise<void> {
@@ -125,6 +176,8 @@ export class QwenSession implements SessionLike {
   private initialize(): void {
     if (this.abort.signal.aborted || !this.setup || this.peer?.connectionState !== 'connected' || this.channel?.readyState !== 'open') return
     this.channel.send(JSON.stringify({ ...this.setup, event_id: 'session_update' }))
+    const instructions = (this.setup.session as { instructions?: unknown } | undefined)?.instructions
+    if (typeof instructions === 'string') this.instructions = instructions
     this.setup = undefined
   }
 
@@ -144,8 +197,12 @@ export class QwenSession implements SessionLike {
         this.events.onInterrupted()
         break
       case 'response.created':
+        this.responding = true
         this.interrupted = false
         if (this.audio) this.audio.muted = false
+        break
+      case 'response.function_call_arguments.done':
+        if (event.call_id && event.name) this.events.onFunctionCall({ id: event.call_id, name: event.name, args: parseArguments(event.arguments) })
         break
       case 'response.audio_transcript.delta':
         if (event.delta && !this.interrupted) {
@@ -154,6 +211,7 @@ export class QwenSession implements SessionLike {
         }
         break
       case 'response.done':
+        this.responding = false
         if (event.response?.status === 'failed') {
           this.close(modelError(event.response.status_details?.error))
           return
@@ -161,6 +219,11 @@ export class QwenSession implements SessionLike {
         if (event.response?.status === 'cancelled' && !this.interrupted) this.events.onInterrupted()
         this.events.onSpeaking(false)
         this.events.onTurnComplete()
+        if (this.announced !== undefined && this.instructions !== undefined && this.outputs.length === 0) {
+          this.send({ type: 'session.update', session: { instructions: withState(this.instructions, this.announced) } })
+          this.announced = undefined
+        }
+        this.flushOutputs()
         break
     }
   }

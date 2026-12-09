@@ -48,8 +48,14 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('qwenWorkspace', 'invalid Bailian workspace ID')
   }
   if (provider === 'qwen' && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
+  const taskProvider = raw.taskProvider ?? defaults.taskProvider
+  const taskModel = raw.taskModel ?? defaults.taskModel
+  // The task model is a provider and model pair, or empty for the session's own model.
+  const task = taskProvider === '' && taskModel === ''
+    ? { taskProvider: '', taskModel: '' }
+    : { taskProvider: token('taskProvider', taskProvider), taskModel: token('taskModel', taskModel) }
   return {
-    provider, qwenRegion, qwenWorkspace,
+    provider, qwenRegion, qwenWorkspace, ...task,
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
     voice: token('voice', raw.voice ?? defaults.voice),

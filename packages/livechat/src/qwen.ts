@@ -1,4 +1,4 @@
-import { liveInstructions } from './instructions.ts'
+import { liveInstructions, TASK_FUNCTIONS } from './instructions.ts'
 import { QWEN_MODEL, type LiveSettings, type QwenAnswer } from './protocol.ts'
 
 export class QwenError extends Error {
@@ -22,8 +22,25 @@ function refusal(response: Response, body: string, key: string): string {
   return parts.join(' · ')
 }
 
-/** Exchange the browser's SDP offer using the credential for this workspace and region. */
-export async function qwenAnswer(fetchImpl: typeof fetch, key: string, settings: LiveSettings, offer: string): Promise<QwenAnswer> {
+/** The task functions as Bailian realtime tools. */
+function tools(): Array<Record<string, unknown>> {
+  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
+    type: 'function',
+    function: {
+      name,
+      description,
+      parameters: instruction === undefined
+        ? { type: 'object', properties: {} }
+        : { type: 'object', properties: { instruction: { type: 'string', description: instruction } }, required: ['instruction'] },
+    },
+  }))
+}
+
+/**
+ * Exchange the browser's SDP offer using the credential for this workspace and region.
+ * @param tasks - whether the session's agent takes tasks; declares the task functions.
+ */
+export async function qwenAnswer(fetchImpl: typeof fetch, key: string, settings: LiveSettings, offer: string, tasks: boolean): Promise<QwenAnswer> {
   const host = `${settings.qwenWorkspace}.${settings.qwenRegion}.maas.aliyuncs.com`
   let response: Response
   let sdp: string
@@ -43,8 +60,9 @@ export async function qwenAnswer(fetchImpl: typeof fetch, key: string, settings:
     setup: {
       type: 'session.update',
       session: {
-        modalities: ['text', 'audio'], voice: settings.qwenVoice, instructions: liveInstructions(settings),
+        modalities: ['text', 'audio'], voice: settings.qwenVoice, instructions: liveInstructions(settings, tasks ? 'state' : undefined),
         turn_detection: { type: 'server_vad' }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
+        ...(tasks ? { tools: tools() } : {}),
       },
     },
   }

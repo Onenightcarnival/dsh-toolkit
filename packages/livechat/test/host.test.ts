@@ -51,7 +51,7 @@ test('socketURL switches the scheme and carries the token', () => {
 })
 
 test('setupMessage asks for audio, both transcripts, compression and resumption', () => {
-  const { setup } = setupMessage({ ...DEFAULTS, voice: 'Puck', instructions: '说中文。' }) as { setup: Record<string, unknown> }
+  const { setup } = setupMessage({ ...DEFAULTS, voice: 'Puck', instructions: '说中文。' }, false) as { setup: Record<string, unknown> }
   assert.equal('tools' in setup, false)
   assert.equal(setup.model, 'models/gemini-4-live')
   assert.deepEqual(setup.generationConfig, {
@@ -64,8 +64,25 @@ test('setupMessage asks for audio, both transcripts, compression and resumption'
   assert.deepEqual(setup.sessionResumption, {})
   const text = (setup.systemInstruction as { parts: Array<{ text: string }> }).parts[0]?.text ?? ''
   assert.ok(text.endsWith('\n\n说中文。'))
-  const plain = (setupMessage(DEFAULTS).setup as { systemInstruction: { parts: Array<{ text: string }> } }).systemInstruction.parts[0]?.text ?? ''
+  const plain = (setupMessage(DEFAULTS, false).setup as { systemInstruction: { parts: Array<{ text: string }> } }).systemInstruction.parts[0]?.text ?? ''
   assert.ok(!plain.includes('\n\n'))
+  assert.match(plain, /You have no tools here/)
+})
+
+test('setupMessage declares the task functions when the agent takes tasks', () => {
+  const { setup } = setupMessage(DEFAULTS, true) as { setup: { tools: Array<{ functionDeclarations: Array<Record<string, unknown>> }>; systemInstruction: { parts: Array<{ text: string }> } } }
+  const functions = setup.tools[0]?.functionDeclarations ?? []
+  assert.deepEqual(functions.map(entry => entry.name), ['start_task', 'add_to_task', 'stop_task', 'task_status'])
+  assert.deepEqual(functions[0]?.parameters, {
+    type: 'OBJECT',
+    properties: { instruction: { type: 'STRING', description: 'Complete, self-contained instruction for the agent, in the user\'s language.' } },
+    required: ['instruction'],
+  })
+  assert.equal('parameters' in (functions[2] ?? {}), false)
+  assert.equal(functions.some(entry => 'behavior' in entry), false)
+  const text = setup.systemInstruction.parts[0]?.text ?? ''
+  assert.match(text, /Turns that start with "\[system note\]" come from the workspace/)
+  assert.match(text, /without asking for confirmation/)
 })
 
 test('normalizeSettings validates fields and strips the models/ prefix', () => {
@@ -79,6 +96,11 @@ test('normalizeSettings validates fields and strips the models/ prefix', () => {
   assert.equal(field({ voice: 'two words' }), 'voice')
   assert.equal(field({ instructions: 5 }), 'instructions')
   assert.equal(field({ instructions: 'x'.repeat(8001) }), 'instructions')
+  // The task model is a provider and model pair, or empty.
+  assert.deepEqual(normalizeSettings({ taskProvider: 'openrouter', taskModel: 'a/b' }, DEFAULTS), { ...DEFAULTS, taskProvider: 'openrouter', taskModel: 'a/b' })
+  assert.equal(field({ taskProvider: 'openrouter' }), 'taskModel')
+  assert.equal(field({ taskModel: 'a/b' }), 'taskProvider')
+  assert.deepEqual(normalizeSettings({ taskProvider: '', taskModel: '' }, { ...DEFAULTS, taskProvider: 'p', taskModel: 'm' }), DEFAULTS)
 })
 
 test('SettingsStore persists partial updates and survives a damaged file', () => {
@@ -147,7 +169,7 @@ test('legacy Gemini settings and provider-specific voices survive switching to Q
   const qwen = normalizeSettings({ provider: 'qwen', qwenWorkspace: 'ws-demo', qwenRegion: 'ap-southeast-1' }, legacy)
   assert.equal(qwen.qwenVoice, 'longanlingxin')
   const previous = normalizeSettings({ ...qwen, qwenVoice: 'Tina', taskProvider: 'old-provider', taskModel: 'old-model' }, DEFAULTS)
-  assert.deepEqual(previous, { ...qwen, qwenVoice: 'Tina' })
+  assert.deepEqual(previous, { ...qwen, qwenVoice: 'Tina', taskProvider: 'old-provider', taskModel: 'old-model' })
   assert.equal(normalizeSettings({ provider: 'gemini' }, qwen).voice, 'Puck')
   for (const patch of [{ provider: 'qwen' }, { provider: 'other' }, { qwenWorkspace: 'ws@other.example' }, { qwenRegion: 'other' }]) {
     assert.throws(() => normalizeSettings(patch, DEFAULTS), SettingsError)
@@ -164,7 +186,7 @@ test('Bailian SDP exchange authenticates against the workspace host and configur
     assert.equal(init?.body, 'v=0\r\no=offer\r\n')
     return new Response('v=0\no=answer\n')
   }
-  const answer = await qwenAnswer(exchange, 'test-secret', settings, 'v=0\r\no=offer\r\n')
+  const answer = await qwenAnswer(exchange, 'test-secret', settings, 'v=0\r\no=offer\r\n', false)
   assert.ok(!JSON.stringify(answer).includes('test-secret'))
   assert.equal(answer.sdp, 'v=0\r\no=answer\r\n')
   const session = answer.setup.session as { voice: string; instructions: string; turn_detection: unknown; tools?: unknown }
@@ -172,7 +194,12 @@ test('Bailian SDP exchange authenticates against the workspace host and configur
   assert.deepEqual(session.turn_detection, { type: 'server_vad' })
   assert.match(session.instructions, /Speak slowly$/)
   assert.equal(session.tools, undefined)
-  await assert.rejects(qwenAnswer(async () => new Response('', { status: 403 }), 'k', settings, 'v=0'), /HTTP 403/)
+  await assert.rejects(qwenAnswer(async () => new Response('', { status: 403 }), 'k', settings, 'v=0', false), /HTTP 403/)
+  const tasked = await qwenAnswer(exchange, 'test-secret', settings, 'v=0\r\no=offer\r\n', true)
+  const taskSession = tasked.setup.session as { instructions: string; tools: Array<{ type: string; function: { name: string; parameters: unknown } }> }
+  assert.deepEqual(taskSession.tools.map(tool => `${tool.type}:${tool.function.name}`), ['function:start_task', 'function:add_to_task', 'function:stop_task', 'function:task_status'])
+  assert.deepEqual(taskSession.tools[2]?.function.parameters, { type: 'object', properties: {} })
+  assert.match(taskSession.instructions, /The section "Workspace state" at the end of these instructions/)
 })
 
 test('Bailian refusals show the provider code and request ID and redact the credential', async () => {
@@ -184,7 +211,7 @@ test('Bailian refusals show the provider code and request ID and redact the cred
     { error: { code: 'Model.AccessDenied', message: `access denied for ${key}` } },
   ]) {
     const upstream = async (): Promise<Response> => Response.json(payload, { status: 403, headers: { 'x-request-id': 'request-1' } })
-    await assert.rejects(qwenAnswer(upstream, key, settings, 'v=0'), {
+    await assert.rejects(qwenAnswer(upstream, key, settings, 'v=0', false), {
       message: 'Bailian HTTP 403 · Model.AccessDenied · access denied for [redacted] · request_id=request-1',
     })
   }

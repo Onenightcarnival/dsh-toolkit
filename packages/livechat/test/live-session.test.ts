@@ -69,6 +69,7 @@ function harness(ticket: (count: number) => Ticket | Error = count => ({
       onInterrupted: () => { log.push('interrupted') },
       onTranscript: (role, text) => { log.push(`${role}:${text}`) },
       onTurnComplete: () => { log.push('turn-complete') },
+      onFunctionCall: (call) => { log.push(`call:${call.id}:${call.name}:${JSON.stringify(call.args)}`) },
     }),
     settle: async () => { for (let turn = 0; turn < 10; turn += 1) await Promise.resolve() },
     goLive: async () => {
@@ -195,4 +196,34 @@ test('stop closes the socket once and silences later events', async () => {
   h.session.sendAudio(Uint8Array.of(1, 2))
   assert.equal(socket.sent.length, 1)
   assert.deepEqual(h.log, ['connecting', 'live', 'closed'])
+})
+
+test('a function call is answered once, and a withdrawn one not at all', async () => {
+  const h = harness()
+  h.session.start()
+  const socket = await h.goLive()
+  socket.receive({ toolCall: { functionCalls: [{ id: 'c1', name: 'start_task', args: { instruction: '查资料' } }, { id: 'c2', name: 'stop_task' }] } })
+  assert.deepEqual(h.log.filter(entry => entry.startsWith('call')), ['call:c1:start_task:{"instruction":"查资料"}', 'call:c2:stop_task:{}'])
+  socket.receive({ toolCallCancellation: { ids: ['c2'] } })
+  const before = socket.sent.length
+  h.session.respond({ id: 'c1', name: 'start_task', args: {} }, { result: 'Started.' })
+  h.session.respond({ id: 'c1', name: 'start_task', args: {} }, { result: 'again' })
+  h.session.respond({ id: 'c2', name: 'stop_task', args: {} }, { result: 'Stopped.' })
+  assert.deepEqual(socket.sent.slice(before), [
+    { toolResponse: { functionResponses: [{ id: 'c1', name: 'start_task', response: { result: 'Started.' } }] } },
+  ])
+})
+
+test('a background note joins the context and an announced one asks for a reply', async () => {
+  const h = harness()
+  h.session.start()
+  assert.equal(h.session.note({ text: 'too early', announce: false }), false)
+  const socket = await h.goLive()
+  const before = socket.sent.length
+  assert.equal(h.session.note({ text: 'Progress: reading', announce: false }), true)
+  assert.equal(h.session.note({ text: 'The work is finished.', announce: true }), true)
+  assert.deepEqual(socket.sent.slice(before), [
+    { clientContent: { turns: [{ role: 'user', parts: [{ text: '[system note] Progress: reading' }] }], turnComplete: false } },
+    { clientContent: { turns: [{ role: 'user', parts: [{ text: '[system note] (tell the user) The work is finished.' }] }], turnComplete: true } },
+  ])
 })
