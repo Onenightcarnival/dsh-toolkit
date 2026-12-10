@@ -124,10 +124,15 @@ export function withState(base: string, state: string, announce?: string): strin
   return `${base}\n\n${STATE_HEADING}:\n${state}${announce === undefined ? '' : `\n${NOTE_ANNOUNCE} ${announce}`}`
 }
 
-/** One turn of a conversation handed to the model as its memory. */
+/** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */
 export interface MemoryTurn {
-  readonly role: 'user' | 'model'
+  readonly role: 'user' | 'model' | 'note'
   readonly text: string
+}
+
+export interface MemoryOptions {
+  /** Workspace notes as `note` turns of their own; otherwise they are part of the user's turns. */
+  readonly separateNotes?: boolean
 }
 
 /** Entries of the record a call starts with, at most. */
@@ -135,19 +140,19 @@ export const MAX_MEMORY_ENTRIES = 60
 /** Characters of the record a call starts with, at most. */
 export const MAX_MEMORY_CHARS = 8000
 
-/** The memory text of one record entry; undefined for an entry the model has no use for. */
+/** The memory text of one record entry, a workspace note as a `note`; undefined for an entry the model has no use for. */
 function memoryOf(entry: RecordEntry): MemoryTurn | undefined {
   if (!('kind' in entry)) return { role: entry.role, text: entry.text }
   if (entry.kind === 'action') {
     const text = entry.action === 'stop'
       ? 'You asked to stop the work.'
       : `${entry.action === 'start' ? 'You handed over' : 'You added to the work'}: ${clip(entry.text, MAX_NOTE_INSTRUCTION)}`
-    return { role: 'user', text: `${NOTE_PREFIX} ${text}` }
+    return { role: 'note', text: `${NOTE_PREFIX} ${text}` }
   }
   if (entry.kind === 'notice') {
     const kind = entry.event
     const note = noteOf({ seq: 0, time: entry.time, kind, ...(entry.text === '' ? {} : { text: entry.text }) }, true)
-    return note === undefined ? undefined : { role: 'user', text: `${NOTE_PREFIX} ${note.text}` }
+    return note === undefined ? undefined : { role: 'note', text: `${NOTE_PREFIX} ${note.text}` }
   }
   return undefined
 }
@@ -156,20 +161,23 @@ function memoryOf(entry: RecordEntry): MemoryTurn | undefined {
  * The latest part of a session's voice record as conversation turns, oldest first.
  * Utterances keep their side; commands and notices become workspace notes. Neighbouring turns of one side are joined.
  * @param entries - the record, oldest first.
+ * @param options - whether workspace notes are turns of their own.
  * @returns the turns, led by a note that says what they are, and the number of entries they hold; no turns for an empty record.
  */
-export function memoryTurns(entries: readonly RecordEntry[]): { turns: MemoryTurn[]; count: number } {
+export function memoryTurns(entries: readonly RecordEntry[], options: MemoryOptions = {}): { turns: MemoryTurn[]; count: number } {
   const picked: MemoryTurn[] = []
+  const shaped = (turn: MemoryTurn): MemoryTurn => turn.role === 'note' && options.separateNotes !== true ? { role: 'user', text: turn.text } : turn
   let chars = 0
   for (let index = entries.length - 1; index >= 0 && picked.length < MAX_MEMORY_ENTRIES; index -= 1) {
-    const turn = memoryOf(entries[index] as RecordEntry)
-    if (turn === undefined) continue
+    const raw = memoryOf(entries[index] as RecordEntry)
+    if (raw === undefined) continue
+    const turn = shaped(raw)
     if (chars + turn.text.length > MAX_MEMORY_CHARS) break
     chars += turn.text.length
     picked.unshift(turn)
   }
   if (picked.length === 0) return { turns: [], count: 0 }
-  const turns: MemoryTurn[] = [{ role: 'user', text: `${NOTE_PREFIX} The record of your earlier calls in this session follows. It is what you remember; do not answer it.` }]
+  const turns: MemoryTurn[] = [shaped({ role: 'note', text: `${NOTE_PREFIX} The record of your earlier calls in this session follows. It is what you remember; do not answer it.` })]
   for (const turn of picked) {
     const last = turns.at(-1) as MemoryTurn
     if (last.role === turn.role) turns[turns.length - 1] = { role: last.role, text: `${last.text}\n${turn.text}` }

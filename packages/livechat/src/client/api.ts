@@ -1,6 +1,7 @@
 import {
-  LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API,
-  type QwenAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
+  LIVE_TRANSCRIPT_API, LIVE_WORK_API,
+  type GptAnswer, type QwenAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkAction, type WorkOrigin,
 } from '../protocol.ts'
 
@@ -9,6 +10,9 @@ export interface LiveApi {
   token(): Promise<LiveToken>
   qwenAnswer(this: void, sdp: string, signal: AbortSignal): Promise<QwenAnswer>
   saveQwenKey(key: string): Promise<void>
+  /** The SDP answer of an OpenAI Realtime call. */
+  gptAnswer(this: void, sdp: string, signal: AbortSignal): Promise<string>
+  saveGptKey(key: string): Promise<void>
   saveSettings(patch: Partial<LiveSettings>): Promise<LiveSettings>
   transcript(session: string): Promise<readonly RecordEntry[]>
   clearTranscript(session: string): Promise<void>
@@ -38,6 +42,13 @@ export const liveApi: LiveApi = {
   qwenAnswer: async (sdp, signal) => await request<QwenAnswer>(LIVE_QWEN_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp }), signal }),
   saveQwenKey: async (key) => {
     await request<{ ok: true }>(LIVE_QWEN_KEY_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
+  },
+  gptAnswer: async (sdp, signal) => {
+    const body = await request<GptAnswer>(LIVE_GPT_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp }), signal })
+    return body.sdp
+  },
+  saveGptKey: async (key) => {
+    await request<{ ok: true }>(LIVE_GPT_KEY_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },
   saveSettings: async (patch) => {
     const body = await request<LiveSettingsResponse>(LIVE_SETTINGS_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(patch) })

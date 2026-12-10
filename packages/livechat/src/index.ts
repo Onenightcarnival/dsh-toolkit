@@ -13,10 +13,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
+import { OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  DEFAULT_SETTINGS, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, REQUEST_PREFIX,
-  type QwenAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type GptAnswer, type QwenAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
 import { qwenAnswer, QwenError } from './qwen.ts'
@@ -43,6 +44,14 @@ export interface Config {
   qwenWorkspace?: string
   qwenRegion?: LiveSettings['qwenRegion']
   qwenVoice?: string
+  /** OpenAI credential reference. Default `OPENAI_API_KEY`. */
+  openaiApiKeyEnv?: string
+  /** OpenAI API root. Default `https://api.openai.com`. */
+  openaiBaseURL?: string
+  /** Initial OpenAI Realtime model. Default `gpt-realtime-2.1`. */
+  gptModel?: string
+  /** Initial OpenAI Realtime voice. Default `marin`. */
+  gptVoice?: string
   /** Gemini API root. Default `https://generativelanguage.googleapis.com`. */
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
@@ -59,6 +68,7 @@ export interface Config {
 
 const DEFAULT_CREDENTIALS = ['GOOGLE_API_KEY', 'GEMINI_API_KEY'] as const
 const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com'
+const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com'
 /** Request body limit of the transcript route. */
 const MAX_TRANSCRIPT_BODY_BYTES = 2 * 1024 * 1024
 
@@ -121,7 +131,7 @@ function toRouteError(error: unknown): RouteError {
   if (error instanceof RouteError) return error
   if (error instanceof SettingsError || error instanceof TranscriptError) return new RouteError(400, 'invalid', error.message)
   if (error instanceof WorkError) return new RouteError(503, 'upstream', error.message)
-  if (error instanceof GeminiError || error instanceof QwenError) {
+  if (error instanceof GeminiError || error instanceof QwenError || error instanceof OpenAIError) {
     return error.status === undefined ? new RouteError(502, 'unreachable', error.message) : new RouteError(502, 'upstream', error.message)
   }
   return new RouteError(500, 'upstream', errorMessage(error))
@@ -135,6 +145,8 @@ function initialSettings(config: Config | undefined): LiveSettings {
       qwenWorkspace: config?.qwenWorkspace,
       qwenRegion: config?.qwenRegion,
       qwenVoice: config?.qwenVoice,
+      gptModel: config?.gptModel,
+      gptVoice: config?.gptVoice,
       model: config?.model,
       voice: config?.voice,
       instructions: config?.instructions,
@@ -150,6 +162,9 @@ function applyImpl(ctx: Context, config?: Config): void {
   const services = ctx as unknown as Services
   const qwenCredential = config?.qwenApiKeyEnv ?? 'DASHSCOPE_API_KEY'
   const qwenCredentials = [qwenCredential]
+  const gptCredential = config?.openaiApiKeyEnv ?? 'OPENAI_API_KEY'
+  const gptCredentials = [gptCredential]
+  const openaiBaseURL = (config?.openaiBaseURL ?? DEFAULT_OPENAI_BASE_URL).replace(/\/+$/, '')
   const credentials = config?.apiKeyEnv === undefined ? [...DEFAULT_CREDENTIALS] : [config.apiKeyEnv]
   const baseURL = (config?.baseURL ?? DEFAULT_BASE_URL).replace(/\/+$/, '')
   const dataDir = config?.dataDir ?? dshHomePath('livechat')
@@ -252,10 +267,11 @@ function applyImpl(ctx: Context, config?: Config): void {
   route(LIVE_STATUS_API, 'status', async (req): Promise<LiveStatus> => {
     guard(req, 'GET')
     const settings = store.get()
-    const [gemini, qwen] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials)])
+    const [gemini, qwen, gpt] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials), resolveKey(gptCredentials)])
     const providers = {
       gemini: { configured: gemini !== undefined, credentials },
       qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
+      gpt: { configured: gpt !== undefined, credentials: gptCredentials },
     }
     return { ok: true, ...providers[settings.provider], providers, tasks: tasksAvailable(), settings }
   })
@@ -275,20 +291,25 @@ function applyImpl(ctx: Context, config?: Config): void {
     return { ok: true, url: socketURL(baseURL, created.token), setup: setupMessage(settings, tasksAvailable()), expiresAt: created.expiresAt }
   })
 
-  route(LIVE_QWEN_KEY_API, 'qwen key', async (req): Promise<{ ok: true }> => {
-    guard(req, 'PUT')
-    const value = (await readJsonBody(req))?.key
-    const key = typeof value === 'string' ? value.trim() : ''
-    if (!/^[!-~]{1,4096}$/.test(key)) throw new RouteError(400, 'invalid', 'invalid Bailian API key')
-    const provider = services.get('credentials')
-    if (!provider) throw new RouteError(503, 'unconfigured', 'host credential service unavailable')
-    try {
-      await provider.set(qwenCredential, key)
-    } catch {
-      throw new RouteError(500, 'upstream', 'could not write the Bailian API key to the host credential store')
-    }
-    return { ok: true }
-  })
+  /** A route that writes a provider key into its credential reference. */
+  const keyRoute = (path: string, label: string, reference: string, provider: string): void => {
+    route(path, label, async (req): Promise<{ ok: true }> => {
+      guard(req, 'PUT')
+      const value = (await readJsonBody(req))?.key
+      const key = typeof value === 'string' ? value.trim() : ''
+      if (!/^[!-~]{1,4096}$/.test(key)) throw new RouteError(400, 'invalid', `invalid ${provider} API key`)
+      const credentialService = services.get('credentials')
+      if (!credentialService) throw new RouteError(503, 'unconfigured', 'host credential service unavailable')
+      try {
+        await credentialService.set(reference, key)
+      } catch {
+        throw new RouteError(500, 'upstream', `could not write the ${provider} API key to the host credential store`)
+      }
+      return { ok: true }
+    })
+  }
+  keyRoute(LIVE_QWEN_KEY_API, 'qwen key', qwenCredential, 'Bailian')
+  keyRoute(LIVE_GPT_KEY_API, 'gpt key', gptCredential, 'OpenAI')
 
   route(LIVE_QWEN_SDP_API, 'qwen sdp', async (req): Promise<QwenAnswer> => {
     guard(req, 'POST')
@@ -299,6 +320,17 @@ function applyImpl(ctx: Context, config?: Config): void {
     const key = await resolveKey(qwenCredentials)
     if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${qwenCredentials.join(' / ')} is not set`)
     return await qwenAnswer(fetch, key, settings, offer, tasksAvailable())
+  })
+
+  route(LIVE_GPT_SDP_API, 'gpt sdp', async (req): Promise<GptAnswer> => {
+    guard(req, 'POST')
+    const settings = store.get()
+    if (settings.provider !== 'gpt') throw new RouteError(409, 'invalid', 'OpenAI Realtime is not selected')
+    const offer = (await readJsonBody(req))?.sdp
+    if (typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
+    const key = await resolveKey(gptCredentials)
+    if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${gptCredentials.join(' / ')} is not set`)
+    return { ok: true, sdp: await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer) }
   })
 
   route(LIVE_WORK_API, 'work', async (req): Promise<LiveWorkResponse> => {

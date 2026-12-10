@@ -40,7 +40,7 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
   const provider = raw.provider ?? defaults.provider
-  if (provider !== 'gemini' && provider !== 'qwen') throw new SettingsError('provider', 'unknown voice provider')
+  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt') throw new SettingsError('provider', 'unknown voice provider')
   const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
   if (qwenRegion !== 'cn-beijing' && qwenRegion !== 'ap-southeast-1') throw new SettingsError('qwenRegion', 'unknown Qwen region')
   const qwenWorkspace = raw.qwenWorkspace ?? defaults.qwenWorkspace
@@ -53,6 +53,8 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
   return {
     provider, qwenRegion, qwenWorkspace, restoreMemory,
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
+    gptModel: token('gptModel', raw.gptModel ?? defaults.gptModel),
+    gptVoice: token('gptVoice', raw.gptVoice ?? defaults.gptVoice),
     model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
     voice: token('voice', raw.voice ?? defaults.voice),
     instructions: instructions.trim(),

@@ -1,7 +1,7 @@
 /** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, type LiveSettings, type LiveStatus } from '../protocol.ts'
+import { DEFAULT_SETTINGS, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -9,6 +9,8 @@ export interface LiveSettingsPageProps {
   readonly t: Translate
   readonly api: LiveApi
 }
+
+const PROVIDERS: readonly VoiceProvider[] = ['gemini', 'qwen', 'gpt']
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -18,12 +20,12 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const [status, setStatus] = useState<LiveStatus>()
   const [draft, setDraft] = useState<LiveSettings>()
   const [note, setNote] = useState<{ readonly text: string; readonly error: boolean }>()
-  const [qwenKey, setQwenKey] = useState('')
+  const [newKey, setNewKey] = useState('')
   const [saving, setSaving] = useState(false)
   const providerId = useId()
   const regionId = useId()
   const workspaceId = useId()
-  const qwenKeyId = useId()
+  const keyId = useId()
   const modelId = useId()
   const voiceId = useId()
   const instructionsId = useId()
@@ -52,12 +54,13 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
     setSaving(true)
     let keySaved = false
     try {
-      if (draft.provider === 'qwen' && qwenKey.trim()) {
-        await api.saveQwenKey(qwenKey.trim())
+      const { provider } = draft
+      if (provider !== 'gemini' && newKey.trim()) {
+        await (provider === 'qwen' ? api.saveQwenKey(newKey.trim()) : api.saveGptKey(newKey.trim()))
         keySaved = true
-        setQwenKey('')
-        setStatus({ ...status, configured: status.settings.provider === 'qwen' || status.configured,
-          providers: { ...status.providers, qwen: { ...status.providers.qwen, configured: true } } })
+        setNewKey('')
+        setStatus({ ...status, configured: status.settings.provider === provider || status.configured,
+          providers: { ...status.providers, [provider]: { ...status.providers[provider], configured: true } } })
       }
       setDraft(await api.saveSettings(draft))
       setNote({ text: t('settings.saved'), error: false })
@@ -73,8 +76,14 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   }
 
   const qwen = draft.provider === 'qwen'
+  const gpt = draft.provider === 'gpt'
+  /** The provider's key is entered here; Gemini's comes from the host credentials only. */
+  const keyed = qwen || gpt
   const key = status.providers[draft.provider]
-  const voice = qwen ? draft.qwenVoice : draft.voice
+  const modelField = gpt ? 'gptModel' : 'model'
+  const model = qwen ? QWEN_MODEL : draft[modelField]
+  const voiceField = qwen ? 'qwenVoice' : gpt ? 'gptVoice' : 'voice'
+  const voice = draft[voiceField]
 
   return (
     <section className="dsh-livechat-settings">
@@ -83,9 +92,10 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
       <fieldset disabled={saving} className="dsh-livechat-settings-card">
         <div className="dsh-livechat-settings-row">
           <label htmlFor={providerId}>{t('settings.provider')}</label>
-          <select id={providerId} value={draft.provider} onChange={(event) => { setQwenKey(''); edit({ provider: event.target.value === 'qwen' ? 'qwen' : 'gemini' }) }}>
+          <select id={providerId} value={draft.provider} onChange={(event) => { setNewKey(''); edit({ provider: PROVIDERS.find(provider => provider === event.target.value) ?? 'gemini' }) }}>
             <option value="gemini">Google Gemini Live</option>
             <option value="qwen">{t('settings.qwen')}</option>
+            <option value="gpt">OpenAI GPT Realtime</option>
           </select>
         </div>
         {qwen && <>
@@ -102,11 +112,11 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           </div>
         </>}
         <div className="dsh-livechat-settings-row">
-          {qwen ? <label htmlFor={qwenKeyId}>{t('settings.qwen.key')}</label> : <span>{t('settings.key')}</span>}
-          {qwen && <input id={qwenKeyId} type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
-            value={qwenKey} aria-describedby={`${qwenKeyId}-hint`}
-            onChange={(event) => { setQwenKey(event.target.value); setNote(undefined) }} />}
-          {qwen && <span id={`${qwenKeyId}-hint`} className="dsh-livechat-settings-hint">{t('settings.qwen.key.hint', { ref: key.credentials.join(' / ') })}</span>}
+          {keyed ? <label htmlFor={keyId}>{t(qwen ? 'settings.qwen.key' : 'settings.gpt.key')}</label> : <span>{t('settings.key')}</span>}
+          {keyed && <input id={keyId} type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
+            value={newKey} aria-describedby={`${keyId}-hint`}
+            onChange={(event) => { setNewKey(event.target.value); setNote(undefined) }} />}
+          {keyed && <span id={`${keyId}-hint`} className="dsh-livechat-settings-hint">{t('settings.key.hint', { ref: key.credentials.join(' / ') })}</span>}
           <span className="dsh-livechat-settings-state" role="status">
             <span className="dsh-livechat-settings-dot" data-ready={key.configured} />
             {key.configured ? t('settings.key.ready') : t('settings.key.missing', { credentials: key.credentials.join(' / ') })}
@@ -114,12 +124,14 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
         </div>
         <div className="dsh-livechat-settings-row">
           <label htmlFor={modelId}>{t('settings.model')}</label>
-          <input id={modelId} value={qwen ? QWEN_MODEL : draft.model} readOnly={qwen} spellCheck={false} onChange={(event) => { edit({ model: event.target.value.trim() }) }} />
+          <input id={modelId} value={model} readOnly={qwen} spellCheck={false} onChange={(event) => { edit({ [modelField]: event.target.value.trim() }) }} />
         </div>
         <div className="dsh-livechat-settings-row">
           <label htmlFor={voiceId}>{t('settings.voice')}</label>
-          <input id={voiceId} value={voice} spellCheck={false} onChange={(event) => { edit({ [qwen ? 'qwenVoice' : 'voice']: event.target.value.trim() }) }} />
-          <span className="dsh-livechat-settings-hint">{qwen ? t('settings.qwen.voice.hint', { voice: DEFAULT_SETTINGS.qwenVoice }) : t('settings.voice.hint')}</span>
+          <input id={voiceId} value={voice} spellCheck={false} onChange={(event) => { edit({ [voiceField]: event.target.value.trim() }) }} />
+          <span className="dsh-livechat-settings-hint">
+            {qwen ? t('settings.qwen.voice.hint', { voice: DEFAULT_SETTINGS.qwenVoice }) : gpt ? t('settings.gpt.voice.hint', { voice: DEFAULT_SETTINGS.gptVoice }) : t('settings.voice.hint')}
+          </span>
         </div>
         <div className="dsh-livechat-settings-row" data-top="true">
           <label htmlFor={instructionsId}>{t('settings.instructions')}</label>
@@ -140,7 +152,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <span className="dsh-livechat-settings-hint">{t('settings.memory.hint')}</span>
         </div>
         <div className="dsh-livechat-settings-actions">
-          <button type="button" disabled={saving || draft.model === '' || voice === '' || (qwen && !draft.qwenWorkspace)} onClick={() => { void save() }}>{t('settings.save')}</button>
+          <button type="button" disabled={saving || model === '' || voice === '' || (qwen && !draft.qwenWorkspace)} onClick={() => { void save() }}>{t('settings.save')}</button>
           <span className="dsh-livechat-settings-message" role="status" data-error={note?.error === true}>{note?.text ?? ''}</span>
         </div>
       </fieldset>

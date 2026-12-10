@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh.md)
 
-Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Gemini Live or Qwen-Omni-Realtime in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
+Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
 
 ## Three parties
 
@@ -80,7 +80,7 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 
 When a call connects, the latest part of the session's record (at most 60 entries and 8000 characters) is handed to the voice model in its original order; the model does not reply to it. Utterances keep their side; commands and task changes are given as workspace notes. A reconnection during a call uses the provider's resumption handle and hands nothing over again. Memory is kept per session.
 
-Memory applies with Gemini and can be turned off in Settings.
+Memory applies with Gemini and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
 
 ## States
 
@@ -101,7 +101,7 @@ When the connection fails, the key is not configured or the microphone is unavai
 |---|---|
 | Microphone audio | Sent by the browser directly to the selected provider during a call |
 | Model speech and transcripts | Returned by the selected provider directly to the browser |
-| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. For Qwen the local server authenticates the WebRTC SDP exchange |
+| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. For Qwen and OpenAI the local server authenticates the WebRTC SDP exchange |
 | Voice record | Stored locally in `$DSH_HOME/livechat/transcripts/`; audio is not written to disk |
 | Task instruction | Worded by the voice model from the call and sent to the model the session's agent runs on |
 | Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters |
@@ -113,15 +113,17 @@ Settings → Voice assistant. A saved change applies to the next call.
 
 | Item | Content |
 |---|---|
-| Voice provider | Google Gemini Live (default) or Alibaba Cloud Model Studio |
-| Service key | Credential availability for the selected provider. Enter the Qwen API key here and select Save to write it to the host credential store. Leave the field blank to keep the current key. Set the Gemini key on the Google provider in `dsh` |
+| Voice provider | Google Gemini Live (default), Alibaba Cloud Model Studio or OpenAI GPT Realtime |
+| Service key | Credential availability for the selected provider. Enter the Qwen or OpenAI API key here and select Save to write it to the host credential store. Leave the field blank to keep the current key. Set the Gemini key on the Google provider in `dsh` |
 | Model Studio workspace and region | For Qwen, enter the workspace ID and select its region (Beijing or Singapore). Use an API key for that workspace. The host also reads the configured credential reference from the environment |
-| Model | Gemini model code (default `gemini-4-live`) or the fixed Qwen model `qwen3.8-omni-flash-realtime` |
-| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini and `longanlingxin` for Qwen |
+| Model | Gemini model code (default `gemini-4-live`), the fixed Qwen model `qwen3.8-omni-flash-realtime`, or the OpenAI model (default `gpt-realtime-2.1`) |
+| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini, `longanlingxin` for Qwen and `marin` for OpenAI |
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
 Qwen uses a bidirectional WebRTC audio track and server-side voice activity detection. [Model Studio WebRTC guide](https://help.aliyun.com/en/model-studio/omni-realtime-webrtc-access)
+
+OpenAI GPT Realtime uses a bidirectional WebRTC audio track and server-side voice activity detection; the voice model calls `start_task`, `add_to_task`, `stop_task` and `task_status` itself.
 
 Settings are stored in `$DSH_HOME/livechat/settings.json`.
 
@@ -132,11 +134,15 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | Field | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch |
-| `provider` | `gemini` | Initial voice provider, `gemini` or `qwen` |
+| `provider` | `gemini` | Initial voice provider: `gemini`, `qwen` or `gpt` |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | Qwen credential reference |
 | `qwenWorkspace` | empty | Initial Bailian workspace ID, required for Qwen |
 | `qwenRegion` | `cn-beijing` | Initial Bailian region, `cn-beijing` or `ap-southeast-1` |
 | `qwenVoice` | `longanlingxin` | Initial Qwen voice |
+| `openaiApiKeyEnv` | `OPENAI_API_KEY` | Credential reference of the OpenAI key |
+| `openaiBaseURL` | `https://api.openai.com` | OpenAI API root |
+| `gptModel` | `gpt-realtime-2.1` | Initial OpenAI Realtime model |
+| `gptVoice` | `marin` | Initial OpenAI voice |
 | `apiKeyEnv` | `GOOGLE_API_KEY`, then `GEMINI_API_KEY` | Gemini credential reference |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini API root |
 | `dataDir` | `$DSH_HOME/livechat` | Directory of the settings and the voice records |
@@ -161,13 +167,15 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`: a subset of the settings fields | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | `{ ok }` after storing the key under `qwenApiKeyEnv` |
 | `POST /api/dsh-livechat/qwen/sdp` | `{ sdp }` (offer) | `{ ok, sdp, setup }` (answer and Qwen session configuration) |
+| `PUT /api/dsh-livechat/gpt/key` | `{ key }` | `{ ok }` after writing the credential `openaiApiKeyEnv` names |
+| `POST /api/dsh-livechat/gpt/sdp` | `{ sdp }` (offer) | `{ ok, sdp }` (answer; the session configuration goes to OpenAI with the request) |
 | `POST /api/dsh-livechat/token` | — | `{ ok, url, setup, expiresAt }`: the WebSocket URL carrying a short-lived token and the first message |
 | `GET` / `DELETE /api/dsh-livechat/transcript?session=<id>` | — | `{ ok, entries }` |
 | `POST /api/dsh-livechat/transcript` | `{ session, entries }`, at most 200 entries | `{ ok, entries: [] }` |
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `start`, `add` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, instructions, restoreMemory }`.
+- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, gptModel, gptVoice, instructions, restoreMemory }`.
 - A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. `request` is the request id of the conversation message that began the task.
 - `work` is `{ phase, origin, instruction, progress, result?, jobs, seq }` with `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `none`, `stopping` or `stuck`.
 - The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`.
@@ -183,6 +191,9 @@ Local routes; they accept only same-origin requests with a browser session on a 
 - The host process follows a session's tasks from the first time its "Voice assistant" page opens in that run; a task that ended before does not enter the voice record.
 - A new session without messages can open the voice assistant; when `dsh` reuses an empty session its voice record stays, and "Clear record" removes it.
 - Qwen gets no memory; the task state reaches Qwen as a state section at the end of its system instruction.
+- An OpenAI call first uses every candidate address the service offers; when it is not connected within 6 seconds it connects again over the TCP candidates only, and later calls of this browser start that way.
+- One OpenAI call lasts at most 60 minutes; when it expires or its connection drops the call ends. Another call opens a new model session and takes the earlier record as described under "Memory".
+- When the transcript of the user's speech arrives after the OpenAI model starts to speak, the model's text waits for it in the record, at most 3 seconds.
 - Gemini's short-lived token is valid for 30 minutes; when a connection expires or drops, the same call is restored with its resumption handle, with at most 3 retries. A disconnected Qwen call ends. Start another call to open a new model session.
 - Echo cancellation is the browser's; on loudspeakers the model may take its own voice for an interruption.
 - In the desktop app, macOS asks to grant the app microphone access on the first call.

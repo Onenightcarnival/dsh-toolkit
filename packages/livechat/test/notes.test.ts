@@ -74,6 +74,24 @@ test('the record becomes the memory of the next call', () => {
   ])
 })
 
+test('memory can keep workspace notes apart from the user\'s turns', () => {
+  const record: RecordEntry[] = [
+    { role: 'user', text: '帮我看看测试', time: 1 },
+    { kind: 'action', id: 'a1', action: 'start', text: '排查测试', time: 2 },
+    { kind: 'notice', id: 'n1', event: 'done', text: '3 个用例失败', time: 3 },
+    { role: 'model', text: '有三个用例没过。', time: 4 },
+  ]
+  assert.deepEqual(memoryTurns(record, { separateNotes: true }), {
+    count: 4,
+    turns: [
+      { role: 'note', text: '[system note] The record of your earlier calls in this session follows. It is what you remember; do not answer it.' },
+      { role: 'user', text: '帮我看看测试' },
+      { role: 'note', text: '[system note] You handed over: 排查测试\n[system note] The work is finished. Result: 3 个用例失败' },
+      { role: 'model', text: '有三个用例没过。' },
+    ],
+  })
+})
+
 test('memory keeps the latest entries within its limits', () => {
   const many: RecordEntry[] = Array.from({ length: 100 }, (_, index) => ({ role: index % 2 === 0 ? 'user' as const : 'model' as const, text: `第 ${String(index)} 句`, time: index }))
   const latest = memoryTurns(many)

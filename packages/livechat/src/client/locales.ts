@@ -10,7 +10,7 @@ export const zh = {
   'mute': '静音',
   'unmute': '取消静音',
   'clear': '清空记录',
-  'notice': '通话期间，麦克风音频持续发送至设置中所选的语音服务（Google Gemini 或阿里云百炼）；任务状态、结果和之前的语音记录以文本发送。',
+  'notice': '通话期间，麦克风音频持续发送至设置中所选的语音服务（Google Gemini、阿里云百炼或 OpenAI）；任务状态、结果和之前的语音记录以文本发送。',
   'phase.idle': '未通话',
   'phase.connecting': '正在连接…',
   'phase.live': '通话中 · 说话即可打断',
@@ -70,7 +70,9 @@ export const zh = {
   'settings.workspace': '百炼业务空间 ID',
   'settings.qwen.voice.hint': '百炼音色名称，默认 {voice}',
   'settings.qwen.key': '百炼 API Key',
-  'settings.qwen.key.hint': '保存到宿主凭证 {ref}。留空沿用当前密钥。',
+  'settings.gpt.key': 'OpenAI API Key',
+  'settings.gpt.voice.hint': 'OpenAI 音色名称，例如 marin、cedar，默认 {voice}',
+  'settings.key.hint': '保存到宿主凭证 {ref}。留空沿用当前密钥。',
   'settings.key.saved.settings.failed': '密钥已保存，通话设置保存失败：{detail}',
   'settings.key': '服务密钥',
   'settings.key.ready': '已配置',
@@ -82,7 +84,7 @@ export const zh = {
   'settings.instructions.hint': '追加在内置系统指令之后',
   'settings.memory': '记忆',
   'settings.memory.label': '接通时带上之前的记录',
-  'settings.memory.hint': '每次接通时，把这个会话最近的语音记录（至多 60 条、8000 字）再次发送给语音服务，语音助手据此记得之前的内容。目前对 Gemini 生效。',
+  'settings.memory.hint': '每次接通时，把这个会话最近的语音记录（至多 60 条、8000 字）再次发送给语音服务，语音助手据此记得之前的内容。对 Gemini 与 OpenAI 生效。',
 } as const
 
 export type LiveKey = keyof typeof zh
@@ -97,7 +99,7 @@ export const en: Record<LiveKey, string> = {
   'mute': 'Mute',
   'unmute': 'Unmute',
   'clear': 'Clear record',
-  'notice': 'Microphone audio streams to the voice provider selected in Settings (Google Gemini or Alibaba Cloud Model Studio); task state, results and the earlier voice record are sent as text.',
+  'notice': 'Microphone audio streams to the voice provider selected in Settings (Google Gemini, Alibaba Cloud Model Studio or OpenAI); task state, results and the earlier voice record are sent as text.',
   'phase.idle': 'Not in a call',
   'phase.connecting': 'Connecting…',
   'phase.live': 'In a call · speak to interrupt',
@@ -157,7 +159,9 @@ export const en: Record<LiveKey, string> = {
   'settings.workspace': 'Model Studio workspace ID',
   'settings.qwen.voice.hint': 'Model Studio voice name, defaults to {voice}',
   'settings.qwen.key': 'Model Studio API key',
-  'settings.qwen.key.hint': 'Saved to host credential {ref}. Leave blank to keep the current key.',
+  'settings.gpt.key': 'OpenAI API key',
+  'settings.gpt.voice.hint': 'OpenAI voice name, such as marin or cedar; defaults to {voice}',
+  'settings.key.hint': 'Saved to host credential {ref}. Leave blank to keep the current key.',
   'settings.key.saved.settings.failed': 'Key saved. Call settings could not be saved: {detail}',
   'settings.key': 'Service key',
   'settings.key.ready': 'Configured',
@@ -169,7 +173,7 @@ export const en: Record<LiveKey, string> = {
   'settings.instructions.hint': 'Appended to the built-in system instruction',
   'settings.memory': 'Memory',
   'settings.memory.label': 'Start calls with the earlier record',
-  'settings.memory.hint': 'Each call sends the latest part of this session\'s voice record (at most 60 entries and 8000 characters) to the voice provider again, so the assistant remembers earlier calls. Applies to Gemini.',
+  'settings.memory.hint': 'Each call sends the latest part of this session\'s voice record (at most 60 entries and 8000 characters) to the voice provider again, so the assistant remembers earlier calls. Applies to Gemini and OpenAI.',
 }
 
 /** Locale namespace of the dictionaries. */

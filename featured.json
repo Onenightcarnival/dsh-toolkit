@@ -152,8 +152,8 @@
       "ext": "tgz",
       "title": { "zh": "语音助手", "en": "Voice assistant" },
       "description": {
-        "zh": "语音助手：在任意会话的右侧栏与 Gemini Live 或 Qwen-Omni-Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体；需要所选服务的密钥。",
-        "en": "Voice assistant: a full-duplex voice call with Gemini Live or Qwen-Omni-Realtime in the right sidebar of any session. Speak to interrupt a reply; tasks said in the call go to the session's agent. Requires a key for the selected provider."
+        "zh": "语音助手：在任意会话的右侧栏与 Gemini Live、Qwen-Omni-Realtime 或 OpenAI GPT Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体；需要所选服务的密钥。",
+        "en": "Voice assistant: a full-duplex voice call with Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar of any session. Speak to interrupt a reply; tasks said in the call go to the session's agent. Requires a key for the selected provider."
       }
     },
     {

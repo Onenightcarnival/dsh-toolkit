@@ -11,7 +11,10 @@ const STATUS: LiveStatus = {
   ok: true,
   configured: true,
   credentials: ['GOOGLE_API_KEY'],
-  providers: { gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] } },
+  providers: {
+    gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] },
+    gpt: { configured: false, credentials: ['OPENAI_API_KEY'] },
+  },
   tasks: true,
   settings: DEFAULT_SETTINGS,
 }
@@ -544,6 +547,29 @@ test('a call starts with the earlier record as memory and marks itself in the re
   assert.equal(h.log.filter(entry => entry.startsWith('seed')).length, 1)
   h.controller.stop()
   assert.deepEqual(h.stored.flatMap(batch => batch.entries).map(entry => 'kind' in entry ? `${entry.kind}:${'event' in entry ? entry.event : ''}` : 'speech'), ['call:start', 'call:end'])
+})
+
+test('a service that takes workspace notes apart is seeded with them as turns of their own', async () => {
+  const earlier: RecordEntry[] = [{ role: 'user', text: '帮我看看测试', time: 1 }, { kind: 'action', id: 'a1', action: 'start', text: '排查测试', time: 2 }]
+  const seeded: string[] = []
+  let events: SessionEvents | undefined
+  const h = harness({
+    transcript: async () => earlier,
+    createSession: (next) => {
+      events = next
+      return {
+        separateNotes: true, start: () => undefined, stop: () => undefined,
+        seed: (turns) => {
+          seeded.push(...turns.map(turn => turn.role))
+          return true
+        },
+      }
+    },
+  })
+  await h.controller.start('s1')
+  events?.onState('live')
+  assert.deepEqual(seeded, ['note', 'user', 'note'])
+  assert.deepEqual(h.controller.getSnapshot().transcripts.s1?.at(-1), { kind: 'call', event: 'start', time: 1000, restored: 2 })
 })
 
 test('memory is not handed over when the setting is off or the record is empty', async () => {

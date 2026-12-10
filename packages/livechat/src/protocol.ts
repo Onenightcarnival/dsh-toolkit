@@ -9,7 +9,11 @@ export const LIVE_QWEN_SDP_API = '/api/dsh-livechat/qwen/sdp'
 /** `PUT` a replacement API key into the host's configured Bailian credential reference. */
 export const LIVE_QWEN_KEY_API = '/api/dsh-livechat/qwen/key'
 export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
-export type VoiceProvider = 'gemini' | 'qwen'
+/** `POST` a WebRTC offer for an OpenAI Realtime call. */
+export const LIVE_GPT_SDP_API = '/api/dsh-livechat/gpt/sdp'
+/** `PUT` a replacement API key into the host's configured OpenAI credential reference. */
+export const LIVE_GPT_KEY_API = '/api/dsh-livechat/gpt/key'
+export type VoiceProvider = 'gemini' | 'qwen' | 'gpt'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
 /** `GET`: the settings. `PUT` settings fields: the stored settings. */
@@ -61,6 +65,10 @@ export interface LiveSettings {
   readonly qwenWorkspace: string
   readonly qwenRegion: QwenRegion
   readonly qwenVoice: string
+  /** OpenAI Realtime model id. */
+  readonly gptModel: string
+  /** OpenAI Realtime voice name. */
+  readonly gptVoice: string
   /** Gemini Live model code, without the `models/` prefix. */
   readonly model: string
   /** Prebuilt voice name. */
@@ -74,6 +82,7 @@ export interface LiveSettings {
 export const DEFAULT_SETTINGS: LiveSettings = {
   provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
+  gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
   restoreMemory: true,
 }
 
@@ -81,6 +90,11 @@ export interface QwenAnswer {
   readonly ok: true
   readonly sdp: string
   readonly setup: Record<string, unknown>
+}
+
+export interface GptAnswer {
+  readonly ok: true
+  readonly sdp: string
 }
 
 export interface LiveStatus {

@@ -75,6 +75,8 @@ export interface SessionLike {
   note?(note: SessionNote): boolean
   /** Hand the model earlier conversation turns as its memory; false when it cannot take them now. */
   seed?(turns: readonly MemoryTurn[]): boolean
+  /** The memory's workspace notes come as `note` turns of their own instead of inside the user's turns. */
+  readonly separateNotes?: boolean
 }
 
 /** Session events a call subscribes to. */
@@ -297,7 +299,7 @@ export class LiveController implements Observable<LiveCallState> {
     // The record is the model's memory: it is read before the call opens.
     await this.load(sessionId)
     if (run !== this.run) return
-    if (status.settings.provider !== 'qwen' && !await this.startPcmAudio(run)) return
+    if (status.settings.provider === 'gemini' && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
       onSpeaking: (speaking) => {
@@ -549,7 +551,7 @@ export class LiveController implements Observable<LiveCallState> {
   private open(sessionId: string): void {
     this.connected = true
     const entries = (this.state.transcripts[sessionId] ?? []).filter(entry => !isSpeech(entry) || entry.open !== true)
-    const { turns, count } = this.restore ? memoryTurns(entries) : { turns: [], count: 0 }
+    const { turns, count } = this.restore ? memoryTurns(entries, { separateNotes: this.session?.separateNotes === true }) : { turns: [], count: 0 }
     const restored = turns.length > 0 && this.session?.seed?.(turns) === true ? count : 0
     this.record(sessionId, { kind: 'call', event: 'start', time: this.deps.now(), ...(restored > 0 ? { restored } : {}) })
   }

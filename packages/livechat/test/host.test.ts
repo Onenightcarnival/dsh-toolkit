@@ -205,3 +205,52 @@ test('Bailian refusals show the provider code and request ID and redact the cred
     })
   }
 })
+
+test('an OpenAI Realtime session carries the voice, both transcripts and, with tasks, the functions', async () => {
+  const { realtimeSession } = await import('../src/openai.ts')
+  const settings = normalizeSettings({ provider: 'gpt', gptVoice: 'cedar', instructions: '说中文。' }, DEFAULTS)
+  assert.equal(settings.gptModel, 'gpt-realtime-2.1')
+  assert.throws(() => normalizeSettings({ gptModel: 'two words' }, DEFAULTS), SettingsError)
+  const plain = realtimeSession(settings, false) as { instructions: string; tools?: unknown }
+  assert.deepEqual({ ...plain, instructions: '' }, {
+    type: 'realtime', model: 'gpt-realtime-2.1', instructions: '',
+    audio: {
+      input: { transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'server_vad' }, noise_reduction: { type: 'near_field' } },
+      output: { voice: 'cedar' },
+    },
+  })
+  assert.match(plain.instructions, /You have no tools here/)
+  assert.ok(plain.instructions.endsWith('\n\n说中文。'))
+  const tasked = realtimeSession(settings, true) as { instructions: string; tool_choice: string; tools: Array<{ type: string; name: string; parameters: unknown }> }
+  assert.equal(tasked.tool_choice, 'auto')
+  assert.deepEqual(tasked.tools.map(tool => `${tool.type}:${tool.name}`), ['function:start_task', 'function:add_to_task', 'function:stop_task', 'function:task_status'])
+  assert.deepEqual(tasked.tools[2]?.parameters, { type: 'object', properties: {} })
+  assert.match(tasked.instructions, /Turns that start with "\[system note\]" come from the workspace/)
+})
+
+test('the OpenAI Realtime SDP exchange posts the offer with the session and maps refusals', async () => {
+  const { OpenAIError, realtimeAnswer } = await import('../src/openai.ts')
+  const exchange: typeof fetch = async (input, init) => {
+    assert.equal(input, 'https://api.example.test/v1/realtime/calls')
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer test-secret')
+    const form = init?.body as FormData
+    assert.equal(form.get('sdp'), 'v=0\r\no=offer\r\n')
+    assert.deepEqual(JSON.parse(form.get('session') as string), { type: 'realtime', model: 'gpt-realtime-2.1' })
+    return new Response('v=0\no=answer\n', { status: 201 })
+  }
+  assert.equal(await realtimeAnswer(exchange, 'https://api.example.test', 'test-secret', { type: 'realtime', model: 'gpt-realtime-2.1' }, 'v=0\r\no=offer\r\n'), 'v=0\r\no=answer\r\n')
+  const refused = async (): Promise<Response> => Response.json({ error: { code: 'invalid_api_key', message: 'Incorrect key test-secret' } }, { status: 401 })
+  await assert.rejects(realtimeAnswer(refused, 'https://api.example.test', 'test-secret', {}, 'v=0'), (error: unknown) => {
+    assert.ok(error instanceof OpenAIError)
+    assert.equal(error.status, 401)
+    assert.equal(error.message, 'OpenAI HTTP 401 · invalid_api_key · Incorrect key [redacted]')
+    return true
+  })
+  await assert.rejects(realtimeAnswer(async () => new Response('{}', { status: 201 }), 'https://api.example.test', 'k', {}, 'v=0'), /invalid SDP answer/)
+  await assert.rejects(realtimeAnswer(async () => { throw new TypeError('fetch failed') }, 'https://api.example.test', 'k', {}, 'v=0'), (error: unknown) => {
+    assert.ok(error instanceof OpenAIError)
+    assert.equal(error.status, undefined)
+    assert.equal(error.message, 'could not reach api.example.test')
+    return true
+  })
+})
