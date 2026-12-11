@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-voice",
-  "version": "0.9.13",
+  "version": "0.9.14",
   "description": "Voice mode for DeepSeek Harness (dsh): speech becomes the next prompt of the session, the reply is spoken sentence by sentence, and speaking interrupts it. Speech recognition and synthesis run on OpenRouter.",
   "author": "onenightcarnival",
   "license": "MIT",
