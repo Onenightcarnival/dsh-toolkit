@@ -8,6 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { WebSocket, WebSocketServer } from 'ws'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
@@ -15,12 +16,13 @@ import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  DEFAULT_SETTINGS, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, REQUEST_PREFIX,
-  type GptAnswer, type QwenAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
-import { qwenAnswer, QwenError } from './qwen.ts'
+import { qwenSetup, qwenSocketURL } from './qwen.ts'
+import { qwenRelayError, relayQwen } from './qwen-relay.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from './settings.ts'
 import { TranscriptError, TranscriptStore } from './transcripts.ts'
 import { WorkError, WorkTracker, type SessionEvent } from './work.ts'
@@ -131,7 +133,7 @@ function toRouteError(error: unknown): RouteError {
   if (error instanceof RouteError) return error
   if (error instanceof SettingsError || error instanceof TranscriptError) return new RouteError(400, 'invalid', error.message)
   if (error instanceof WorkError) return new RouteError(503, 'upstream', error.message)
-  if (error instanceof GeminiError || error instanceof QwenError || error instanceof OpenAIError) {
+  if (error instanceof GeminiError || error instanceof OpenAIError) {
     return error.status === undefined ? new RouteError(502, 'unreachable', error.message) : new RouteError(502, 'upstream', error.message)
   }
   return new RouteError(500, 'upstream', errorMessage(error))
@@ -311,16 +313,36 @@ function applyImpl(ctx: Context, config?: Config): void {
   keyRoute(LIVE_QWEN_KEY_API, 'qwen key', qwenCredential, 'Bailian')
   keyRoute(LIVE_GPT_KEY_API, 'gpt key', gptCredential, 'OpenAI')
 
-  route(LIVE_QWEN_SDP_API, 'qwen sdp', async (req): Promise<QwenAnswer> => {
-    guard(req, 'POST')
-    const settings = store.get()
-    if (settings.provider !== 'qwen') throw new RouteError(409, 'invalid', 'Qwen is not selected')
-    const offer = (await readJsonBody(req))?.sdp
-    if (typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
-    const key = await resolveKey(qwenCredentials)
-    if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${qwenCredentials.join(' / ')} is not set`)
-    return await qwenAnswer(fetch, key, settings, offer, tasksAvailable())
-  })
+  ctx.effect(() => {
+    const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 })
+    const unregister = ctx.webServer.registerUpgrade({
+      path: LIVE_QWEN_SOCKET_API,
+      handler: (req, socket, head) => {
+        try {
+          guard(req, 'GET')
+          if (!req.headers.origin) throw new RouteError(403, 'invalid', 'browser origin required')
+        } catch (error) {
+          socket.end(`HTTP/1.1 ${String(toRouteError(error).status)} Request rejected\r\nConnection: close\r\n\r\n`)
+          return
+        }
+        sockets.handleUpgrade(req, socket, head, (browser) => {
+          browser.on('error', () => { browser.terminate() })
+          const settings = store.get()
+          if (settings.provider !== 'qwen') { qwenRelayError(browser, 'Qwen is not selected'); return }
+          void resolveKey(qwenCredentials).then((key) => {
+            if (browser.readyState !== WebSocket.OPEN) return
+            if (!key) { qwenRelayError(browser, `credential ${qwenCredential} is not set`); return }
+            relayQwen(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
+          }).catch(() => { qwenRelayError(browser, 'Could not open the Bailian WebSocket') })
+        })
+      },
+    })
+    return () => {
+      unregister()
+      for (const client of sockets.clients) client.terminate()
+      sockets.close()
+    }
+  }, 'dsh-livechat: qwen WebSocket relay')
 
   route(LIVE_GPT_SDP_API, 'gpt sdp', async (req): Promise<GptAnswer> => {
     guard(req, 'POST')

@@ -153,7 +153,7 @@ export function apply(ctx: ClientContext): void {
     createPlayer: onIdle => new PcmPlayer(onIdle),
     createSession: (events, provider) => {
       if (provider === 'gpt') return realtimeSession(events)
-      if (provider === 'qwen') return new QwenSession(events, liveApi.qwenAnswer)
+      if (provider === 'qwen') return new QwenSession(events)
       return new LiveSession({
         ...events,
         ticket: async () => await liveApi.token(),

@@ -165,44 +165,33 @@ test('legacy Gemini settings and provider-specific voices survive switching to Q
   }
 })
 
-test('Bailian SDP exchange authenticates against the workspace host and configures server VAD for a voice-only session', async () => {
-  const { qwenAnswer } = await import('../src/qwen.ts')
+test('Bailian WebSocket uses the workspace host, PCM audio and the configured workspace tools', async () => {
+  const { qwenSetup, qwenSocketURL } = await import('../src/qwen.ts')
   const settings = normalizeSettings({ provider: 'qwen', qwenWorkspace: 'ws-test', qwenRegion: 'ap-southeast-1', instructions: 'Speak slowly' }, DEFAULTS)
-  const exchange: typeof fetch = async (input, init) => {
-    assert.equal(input, 'https://ws-test.ap-southeast-1.maas.aliyuncs.com/api/v1/webrtc/realtime?model=qwen3.8-omni-flash-realtime')
-    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer test-secret')
-    assert.equal(new Headers(init?.headers).get('content-type'), 'application/sdp')
-    assert.equal(init?.body, 'v=0\r\no=offer\r\n')
-    return new Response('v=0\no=answer\n')
-  }
-  const answer = await qwenAnswer(exchange, 'test-secret', settings, 'v=0\r\no=offer\r\n', false)
-  assert.ok(!JSON.stringify(answer).includes('test-secret'))
-  assert.equal(answer.sdp, 'v=0\r\no=answer\r\n')
-  const session = answer.setup.session as { voice: string; instructions: string; turn_detection: unknown; tools?: unknown }
-  assert.equal(session.voice, 'longanlingxin')
+  assert.equal(qwenSocketURL(settings), 'wss://ws-test.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime')
+  const { session } = qwenSetup(settings, false)
+  assert.equal(session.audio.output.voice, 'longanlingxin')
+  assert.deepEqual(session.audio.input.format, { type: 'pcm', sample_rate: 16000 })
+  assert.deepEqual(session.audio.output.format, { type: 'pcm', sample_rate: 24000 })
   assert.deepEqual(session.turn_detection, { type: 'server_vad' })
   assert.match(session.instructions, /Speak slowly$/)
   assert.equal(session.tools, undefined)
-  await assert.rejects(qwenAnswer(async () => new Response('', { status: 403 }), 'k', settings, 'v=0', false), /HTTP 403/)
-  const tasked = await qwenAnswer(exchange, 'test-secret', settings, 'v=0\r\no=offer\r\n', true)
-  const taskSession = tasked.setup.session as { instructions: string; tools: Array<{ type: string; function: { name: string; parameters: unknown } }> }
-  assert.deepEqual(taskSession.tools.map(tool => `${tool.type}:${tool.function.name}`), ['function:start_task', 'function:add_to_task', 'function:stop_task', 'function:task_status'])
-  assert.deepEqual(taskSession.tools[2]?.function.parameters, { type: 'object', properties: {} })
-  assert.match(taskSession.instructions, /The section "Workspace state" at the end of these instructions/)
+  const tasked = qwenSetup(settings, true).session
+  assert.ok(tasked.tools)
+  assert.deepEqual(tasked.tools.map(tool => tool.function.name), ['start_task', 'add_to_task', 'stop_task', 'task_status'])
+  assert.deepEqual(tasked.tools[2]?.function.parameters, { type: 'object', properties: {} })
+  assert.match(tasked.instructions, /The section "Workspace state" at the end of these instructions/)
 })
 
 test('Bailian refusals show the provider code and request ID and redact the credential', async () => {
-  const { qwenAnswer } = await import('../src/qwen.ts')
+  const { qwenRefusal } = await import('../src/qwen.ts')
   const key = 'synthetic-test-key'
-  const settings = { ...DEFAULTS, qwenWorkspace: 'ws-test' }
   for (const payload of [
     { code: 'Model.AccessDenied', message: `access denied for ${key}` },
     { error: { code: 'Model.AccessDenied', message: `access denied for ${key}` } },
   ]) {
-    const upstream = async (): Promise<Response> => Response.json(payload, { status: 403, headers: { 'x-request-id': 'request-1' } })
-    await assert.rejects(qwenAnswer(upstream, key, settings, 'v=0', false), {
-      message: 'Bailian HTTP 403 · Model.AccessDenied · access denied for [redacted] · request_id=request-1',
-    })
+    assert.equal(qwenRefusal(403, 'request-1', JSON.stringify(payload), key),
+      'Bailian HTTP 403 · Model.AccessDenied · access denied for [redacted] · request_id=request-1')
   }
 })
 

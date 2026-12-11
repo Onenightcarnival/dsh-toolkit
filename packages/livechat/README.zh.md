@@ -80,7 +80,7 @@
 
 接通时，该会话最近的记录（至多 60 条、8000 字符）按原顺序交给语音模型，模型不对其作答。双方说的话保持各自的角色，操作与任务变化以工作区通知的形式给出。通话中断线重连沿用服务端的续连句柄，不重新交出记录。记忆按会话隔离。
 
-记忆在使用 Gemini 与 OpenAI 时生效，可在设置中关闭。OpenAI 的通话中，操作与任务变化作为系统消息给出，与用户说的话分开。
+记忆适用于 Gemini、千问和 OpenAI，可在设置中关闭。OpenAI 的通话中，操作与任务变化作为系统消息给出，与用户说的话分开。
 
 ## 状态
 
@@ -99,9 +99,9 @@
 
 | 数据 | 去向 |
 |---|---|
-| 麦克风音频 | 通话期间由浏览器直接发送到所选语音服务 |
-| 模型语音与转写 | 由所选语音服务直接返回浏览器 |
-| 密钥 | 由 `dsh` 凭证服务解析，只在本机服务进程内使用；Gemini 使用短期令牌，本机服务携带百炼或 OpenAI 密钥完成 WebRTC SDP 交换 |
+| 麦克风音频 | 千问音频经本机服务转发至百炼。Gemini 和 OpenAI 由浏览器直连 |
+| 模型语音与转写 | 千问回复经本机服务返回浏览器。Gemini 和 OpenAI 直接返回浏览器 |
+| 密钥 | 由 `dsh` 凭证服务解析，只在本机服务进程内使用；Gemini 使用短期令牌，本机服务携带密钥完成百炼 WebSocket 握手或 OpenAI WebRTC SDP 交换 |
 | 语音记录 | 保存在本机 `$DSH_HOME/livechat/transcripts/`；音频不落盘 |
 | 任务指令 | 由语音模型根据通话内容拟定，发送到会话智能体所用的模型 |
 | 任务状态与结果 | 通话期间以文本发送到所选语音服务：指令、用户在主区发送的消息、最新一步，以及智能体的最终回复（至多 1500 字符） |
@@ -121,7 +121,7 @@
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
-千问使用 WebRTC 双向音频轨道，服务端检测语音起止。[百炼 WebRTC 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-webrtc-access)
+千问通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz，服务端检测语音起止。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
 
 OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起止；语音模型直接调用 `start_task`、`add_to_task`、`stop_task`、`task_status`。
 
@@ -166,7 +166,7 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`：设置字段的子集 | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | 写入 `qwenApiKeyEnv` 指定的凭证后返回 `{ ok }` |
-| `POST /api/dsh-livechat/qwen/sdp` | `{ sdp }`（Offer） | `{ ok, sdp, setup }`（Answer 与千问会话配置） |
+| `WS /api/dsh-livechat/qwen/socket` | 同源 WebSocket 升级 | 百炼双向音频与会话事件 |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | 写入 `openaiApiKeyEnv` 指定的凭证后返回 `{ ok }` |
 | `POST /api/dsh-livechat/gpt/sdp` | `{ sdp }`（Offer） | `{ ok, sdp }`（Answer；会话配置随请求交给 OpenAI） |
 | `POST /api/dsh-livechat/token` | — | `{ ok, url, setup, expiresAt }`：带短期令牌的 WebSocket 地址与首条消息 |
@@ -190,7 +190,7 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 - 停止经核实后 3 秒内自行开始的回合会被取消：被结束的后台任务的完成通知会开启这样的回合。
 - 任务状态由主机进程跟踪，自该会话的「语音助手」页在本次运行中首次打开起；此前结束的任务不进入语音记录。
 - 尚未发送过消息的新会话可以打开语音助手；`dsh` 复用空白会话时，该会话的语音记录随之保留，可用「清空记录」删除。
-- 千问不恢复记忆；任务状态以系统指令末尾的状态段告知千问。
+- 千问按时间顺序载入标明发言方的历史记录。工作区的当前任务状态单独更新，历史记录在本次通话中保留。
 - OpenAI 的通话先使用服务端给出的全部候选地址；6 秒内未连通时改用其中的 TCP 候选重新连接，此后这个浏览器的通话直接使用 TCP 候选。
 - OpenAI 的单次通话至多 60 分钟；到期或连接中断后通话结束，再次拨打即建立新的模型会话，并按「记忆」带上之前的记录。
 - OpenAI 的用户语音转写晚于模型开口时，模型的话在记录中等待转写到达，至多 3 秒。

@@ -84,7 +84,7 @@ export const zh = {
   'settings.instructions.hint': '追加在内置系统指令之后',
   'settings.memory': '记忆',
   'settings.memory.label': '接通时带上之前的记录',
-  'settings.memory.hint': '每次接通时，把这个会话最近的语音记录（至多 60 条、8000 字）再次发送给语音服务，语音助手据此记得之前的内容。对 Gemini 与 OpenAI 生效。',
+  'settings.memory.hint': '每次接通时，把这个会话最近的语音记录（至多 60 条、8000 字）再次发送给语音服务，语音助手据此记得之前的内容。',
 } as const
 
 export type LiveKey = keyof typeof zh
@@ -173,7 +173,7 @@ export const en: Record<LiveKey, string> = {
   'settings.instructions.hint': 'Appended to the built-in system instruction',
   'settings.memory': 'Memory',
   'settings.memory.label': 'Start calls with the earlier record',
-  'settings.memory.hint': 'Each call sends the latest part of this session\'s voice record (at most 60 entries and 8000 characters) to the voice provider again, so the assistant remembers earlier calls. Applies to Gemini and OpenAI.',
+  'settings.memory.hint': 'Each call sends the latest part of this session\'s voice record (at most 60 entries and 8000 characters) to the voice provider again, so the assistant remembers earlier calls.',
 }
 
 /** Locale namespace of the dictionaries. */

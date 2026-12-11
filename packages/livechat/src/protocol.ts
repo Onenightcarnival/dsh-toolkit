@@ -4,8 +4,8 @@
 export const LIVE_STATUS_API = '/api/dsh-livechat/status'
 /** `POST`: a short-lived provider token, the socket URL and the setup message of one call. */
 export const LIVE_TOKEN_API = '/api/dsh-livechat/token'
-/** `POST` a WebRTC offer for a Qwen call. */
-export const LIVE_QWEN_SDP_API = '/api/dsh-livechat/qwen/sdp'
+/** Same-origin WebSocket relay for a Qwen call. */
+export const LIVE_QWEN_SOCKET_API = '/api/dsh-livechat/qwen/socket'
 /** `PUT` a replacement API key into the host's configured Bailian credential reference. */
 export const LIVE_QWEN_KEY_API = '/api/dsh-livechat/qwen/key'
 export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
@@ -84,12 +84,6 @@ export const DEFAULT_SETTINGS: LiveSettings = {
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
   restoreMemory: true,
-}
-
-export interface QwenAnswer {
-  readonly ok: true
-  readonly sdp: string
-  readonly setup: Record<string, unknown>
 }
 
 export interface GptAnswer {

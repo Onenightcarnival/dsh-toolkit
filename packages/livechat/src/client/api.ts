@@ -1,14 +1,13 @@
 import {
-  LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SDP_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
+  LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
   LIVE_TRANSCRIPT_API, LIVE_WORK_API,
-  type GptAnswer, type QwenAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type GptAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkAction, type WorkOrigin,
 } from '../protocol.ts'
 
 export interface LiveApi {
   status(): Promise<LiveStatus>
   token(): Promise<LiveToken>
-  qwenAnswer(this: void, sdp: string, signal: AbortSignal): Promise<QwenAnswer>
   saveQwenKey(key: string): Promise<void>
   /** The SDP answer of an OpenAI Realtime call. */
   gptAnswer(this: void, sdp: string, signal: AbortSignal): Promise<string>
@@ -39,7 +38,6 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 export const liveApi: LiveApi = {
   status: async () => await request<LiveStatus>(LIVE_STATUS_API),
   token: async () => await request<LiveToken>(LIVE_TOKEN_API, { method: 'POST' }),
-  qwenAnswer: async (sdp, signal) => await request<QwenAnswer>(LIVE_QWEN_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp }), signal }),
   saveQwenKey: async (key) => {
     await request<{ ok: true }>(LIVE_QWEN_KEY_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },

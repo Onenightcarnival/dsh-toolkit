@@ -299,7 +299,7 @@ export class LiveController implements Observable<LiveCallState> {
     // The record is the model's memory: it is read before the call opens.
     await this.load(sessionId)
     if (run !== this.run) return
-    if (status.settings.provider === 'gemini' && !await this.startPcmAudio(run)) return
+    if (status.settings.provider !== 'gpt' && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
       onSpeaking: (speaking) => {

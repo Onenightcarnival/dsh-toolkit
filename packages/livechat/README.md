@@ -80,7 +80,7 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 
 When a call connects, the latest part of the session's record (at most 60 entries and 8000 characters) is handed to the voice model in its original order; the model does not reply to it. Utterances keep their side; commands and task changes are given as workspace notes. A reconnection during a call uses the provider's resumption handle and hands nothing over again. Memory is kept per session.
 
-Memory applies with Gemini and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
+Memory applies with Gemini, Qwen and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
 
 ## States
 
@@ -99,9 +99,9 @@ When the connection fails, the key is not configured or the microphone is unavai
 
 | Data | Destination |
 |---|---|
-| Microphone audio | Sent by the browser directly to the selected provider during a call |
-| Model speech and transcripts | Returned by the selected provider directly to the browser |
-| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. For Qwen and OpenAI the local server authenticates the WebRTC SDP exchange |
+| Microphone audio | Qwen audio goes through the local host relay to Bailian. Gemini and OpenAI receive audio directly from the browser |
+| Model speech and transcripts | Qwen replies arrive through the local relay. Gemini and OpenAI reply directly to the browser |
+| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. The host authenticates the Bailian WebSocket handshake or the OpenAI WebRTC SDP exchange |
 | Voice record | Stored locally in `$DSH_HOME/livechat/transcripts/`; audio is not written to disk |
 | Task instruction | Worded by the voice model from the call and sent to the model the session's agent runs on |
 | Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters |
@@ -121,7 +121,7 @@ Settings → Voice assistant. A saved change applies to the next call.
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
-Qwen uses a bidirectional WebRTC audio track and server-side voice activity detection. [Model Studio WebRTC guide](https://help.aliyun.com/en/model-studio/omni-realtime-webrtc-access)
+Qwen streams mono PCM audio through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input, 24 kHz output and server-side voice activity detection. [Model Studio WebSocket guide](https://help.aliyun.com/en/model-studio/omni-realtime-websocket-access)
 
 OpenAI GPT Realtime uses a bidirectional WebRTC audio track and server-side voice activity detection; the voice model calls `start_task`, `add_to_task`, `stop_task` and `task_status` itself.
 
@@ -166,7 +166,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`: a subset of the settings fields | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | `{ ok }` after storing the key under `qwenApiKeyEnv` |
-| `POST /api/dsh-livechat/qwen/sdp` | `{ sdp }` (offer) | `{ ok, sdp, setup }` (answer and Qwen session configuration) |
+| `WS /api/dsh-livechat/qwen/socket` | Same-origin WebSocket upgrade | Bidirectional Bailian audio and session events |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | `{ ok }` after writing the credential `openaiApiKeyEnv` names |
 | `POST /api/dsh-livechat/gpt/sdp` | `{ sdp }` (offer) | `{ ok, sdp }` (answer; the session configuration goes to OpenAI with the request) |
 | `POST /api/dsh-livechat/token` | — | `{ ok, url, setup, expiresAt }`: the WebSocket URL carrying a short-lived token and the first message |
@@ -190,7 +190,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 - A turn that opens by itself within 3 seconds after a confirmed stop is cancelled: a killed background job's completion notice opens one.
 - The host process follows a session's tasks from the first time its "Voice assistant" page opens in that run; a task that ended before does not enter the voice record.
 - A new session without messages can open the voice assistant; when `dsh` reuses an empty session its voice record stays, and "Clear record" removes it.
-- Qwen gets no memory; the task state reaches Qwen as a state section at the end of its system instruction.
+- Qwen loads earlier entries in chronological order with role labels. The current workspace state updates independently and the earlier record stays available throughout the call.
 - An OpenAI call first uses every candidate address the service offers; when it is not connected within 6 seconds it connects again over the TCP candidates only, and later calls of this browser start that way.
 - One OpenAI call lasts at most 60 minutes; when it expires or its connection drops the call ends. Another call opens a new model session and takes the earlier record as described under "Memory".
 - When the transcript of the user's speech arrives after the OpenAI model starts to speak, the model's text waits for it in the record, at most 3 seconds.

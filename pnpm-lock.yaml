@@ -844,6 +844,9 @@ importers:
       '@types/react-dom':
         specifier: ^18.3.5
         version: 18.3.7(@types/react@18.3.31)
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       esbuild:
         specifier: ^0.25.0
         version: 0.25.12
@@ -856,6 +859,9 @@ importers:
       typescript:
         specifier: ~5.7.2
         version: 5.7.3
+      ws:
+        specifier: ^8.21.0
+        version: 8.21.3
 
   packages/memory:
     devDependencies:
