@@ -549,6 +549,26 @@ test('a call starts with the earlier record as memory and marks itself in the re
   assert.deepEqual(h.stored.flatMap(batch => batch.entries).map(entry => 'kind' in entry ? `${entry.kind}:${'event' in entry ? entry.event : ''}` : 'speech'), ['call:start', 'call:end'])
 })
 
+test('starting a call waits for the record already loading for its open panel', async () => {
+  let finish!: (entries: RecordEntry[]) => void
+  let reads = 0
+  const h = harness({ transcript: async () => {
+    reads += 1
+    return await new Promise<RecordEntry[]>((resolve) => { finish = resolve })
+  } })
+  const detach = h.controller.attach('s1')
+  const starting = h.controller.start('s1')
+  await h.settle()
+  assert.ok(!h.log.includes('session.start'))
+  finish([{ role: 'user', text: '先写三国演义', time: 1 }])
+  await starting
+  h.events().onState('live')
+  assert.equal(reads, 1)
+  assert.ok(h.log.some(entry => entry.startsWith('seed:') && entry.includes('先写三国演义')))
+  h.controller.stop()
+  detach()
+})
+
 test('a service that takes workspace notes apart is seeded with them as turns of their own', async () => {
   const earlier: RecordEntry[] = [{ role: 'user', text: '帮我看看测试', time: 1 }, { kind: 'action', id: 'a1', action: 'start', text: '排查测试', time: 2 }]
   const seeded: string[] = []

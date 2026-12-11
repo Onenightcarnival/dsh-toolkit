@@ -175,7 +175,7 @@ export class LiveController implements Observable<LiveCallState> {
   private player: PlayerLike | undefined
   private session: SessionLike | undefined
   private pending: Uint8Array[] = []
-  private readonly loaded = new Set<string>()
+  private readonly transcriptLoads = new Map<string, Promise<void>>()
   private readonly attached = new Map<string, number>()
   private readonly panels = new Map<string, number>()
   /** Work reads in flight, per session. */
@@ -419,16 +419,17 @@ export class LiveController implements Observable<LiveCallState> {
     }
   }
 
-  private async load(sessionId: string): Promise<void> {
-    if (this.loaded.has(sessionId)) return
-    this.loaded.add(sessionId)
-    try {
-      const history = await this.deps.transcript(sessionId)
+  private load(sessionId: string): Promise<void> {
+    const existing = this.transcriptLoads.get(sessionId)
+    if (existing !== undefined) return existing
+    const loading = this.deps.transcript(sessionId).then((history) => {
       this.setEntries(sessionId, [...history, ...this.state.transcripts[sessionId] ?? []])
-    } catch (error) {
-      this.loaded.delete(sessionId)
+    }).catch((error: unknown) => {
+      this.transcriptLoads.delete(sessionId)
       this.publish({ error: { code: 'history', detail: message(error) } })
-    }
+    })
+    this.transcriptLoads.set(sessionId, loading)
+    return loading
   }
 
   private fail(code: LiveErrorCode, detail: string): void {
