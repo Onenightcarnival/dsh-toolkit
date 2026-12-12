@@ -12,6 +12,7 @@ import * as s3 from '../../s3/src/index.ts'
 import * as http from '../../http/src/index.ts'
 import * as subscriptions from '../../subscriptions/src/index.ts'
 import * as bridge from '../../browser-bridge/src/index.ts'
+import * as browserWorkspace from '../../browser-workspace/src/index.js'
 import * as configCenter from '../../config-center/src/index.ts'
 import * as gateway from '../../gateway/src/index.ts'
 import * as html from '../../html/src/index.ts'
@@ -32,6 +33,7 @@ export interface Config {
   http?: http.Config | false
   otel?: Record<string, unknown> | false
   browser?: bridge.Config | false
+  browserWorkspace?: { executablePath?: string; autoInstall?: boolean; maxSessions?: number; idleTimeout?: number } | false
   subscriptions?: subscriptions.Config | false
   configCenter?: configCenter.Config | false
   gateway?: gateway.Config | false
@@ -40,7 +42,7 @@ export interface Config {
   livechat?: livechat.Config | false
 }
 
-const PLUGINS: Record<Module, unknown> = { memory, rdb, s3, http, otel, browser: bridge, subscriptions, configCenter, gateway, html, voice, livechat }
+const PLUGINS: Record<Module, unknown> = { memory, rdb, s3, http, otel, browser: bridge, browserWorkspace, subscriptions, configCenter, gateway, html, voice, livechat }
 
 export function apply(ctx: Context, config: Config = {}): void {
   const mounted = Object.fromEntries(MODULES.map(m => [m, config[m] !== false])) as ModuleMap

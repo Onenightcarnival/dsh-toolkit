@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的集成插件包，包含十二个模块。各模块保留独立插件的面板、工具、设置、数据文件和 API 路径。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的集成插件包，包含十三个模块。各模块保留独立插件的面板、工具、设置、数据文件和 API 路径。
 
 ## 安装
 
@@ -19,6 +19,8 @@ dsh plugin --profile web add file:./onenightcarnival-dsh-toolkit-<版本>.tgz
 
 ## 模块配置
 
+首次打开浏览器工作区时启动 Chromium。`browserWorkspace: false` 可单独关闭工作区，浏览器扩展桥由 `browser` 控制。同一 profile 中，全家桶和浏览器工作区独立包二选一。
+
 | 配置键 | 模块 | 配置参考 |
 |---|---|---|
 | `rdb` | 关系数据库 | [RDB](../rdb/README.zh.md) |
@@ -26,6 +28,7 @@ dsh plugin --profile web add file:./onenightcarnival-dsh-toolkit-<版本>.tgz
 | `http` | HTTP API 请求 | [HTTP](../http/README.zh.md) |
 | `otel` | 可观测上报 | [OTel](../otel/README.md) |
 | `browser` | 浏览器操作 | [Browser bridge](../browser-bridge/README.zh.md#配置) |
+| `browserWorkspace` | 右侧栏 Chromium 浏览器工作区 | [浏览器工作区](../browser-workspace/README.zh.md#配置) |
 | `subscriptions` | AI 订阅 | [Subscriptions](../subscriptions/README.zh.md) |
 | `memory` | 履历式记忆 | [Memory](../memory/README.zh.md) |
 | `gateway` | API 网关 | [API 网关](../gateway/README.zh.md#面板) |
@@ -58,10 +61,10 @@ web profile 插件 ID：`toolkit`。配置文件：`~/.dsh/profiles/web/cordis.p
 config → 宿主挂载模块 → GET /api/dsh-toolkit/modules → 客户端挂载对应界面
 ```
 
-模块按 `rdb → s3 → http → otel → browser → subscriptions → configCenter → memory → gateway → html → voice → livechat` 顺序挂载。接口返回配置启用的模块清单：
+模块按 `rdb → s3 → http → otel → browser → browserWorkspace → subscriptions → configCenter → memory → gateway → html → voice → livechat` 顺序挂载。接口返回配置启用的模块清单：
 
 ```json
-{"rdb":true,"s3":true,"http":true,"otel":false,"browser":true,"subscriptions":true,"configCenter":true,"memory":true,"gateway":true,"html":true,"voice":true,"livechat":true}
+{"rdb":true,"s3":true,"http":true,"otel":false,"browser":true,"browserWorkspace":true,"subscriptions":true,"configCenter":true,"memory":true,"gateway":true,"html":true,"voice":true,"livechat":true}
 ```
 
 | 请求 | 响应 |
@@ -126,7 +129,7 @@ toolkit 模块入口：
 | `src/client/pins.ts` | 宿主侧栏固定状态与已保存集合的双向同步 |
 | `src/client/section-icons.tsx` | 可观测、环境依赖、本机日志设置页的导航图标（`settings.section.icon` 槽位，按设置页 id 注册） |
 | `src/typert.ts` | 以集成包名注册 OTel typert 清单 |
-| `build.mjs` | 十二个模块源码的宿主与客户端构建；技能文件以文本载入 |
+| `build.mjs` | 十三个模块源码的宿主与客户端构建；技能文件以文本载入 |
 
 ## 许可
 

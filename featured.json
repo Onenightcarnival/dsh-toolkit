@@ -8,8 +8,8 @@
       "ext": "tgz",
       "title": { "zh": "全家桶 dsh-toolkit", "en": "dsh-toolkit bundle" },
       "description": {
-        "zh": "全部子包合一的集成包：数据库、S3 存储、HTTP 请求、可观测、浏览器桥、AI 订阅、配置中心、记忆、API 网关、HTML 编辑、语音模式与语音助手。",
-        "en": "All plugins in one package: databases, S3 storage, HTTP client, observability, browser bridge, AI subscriptions, configuration center, memory, API gateway, HTML editor, voice mode and voice assistant."
+        "zh": "集成数据库、S3 存储、HTTP 请求、可观测、浏览器桥、浏览器工作区、AI 订阅、配置中心、记忆、API 网关、HTML 编辑、语音模式与语音助手。",
+        "en": "Includes databases, S3 storage, HTTP client, observability, browser bridge, browser workspace, AI subscriptions, configuration center, memory, API gateway, HTML editor, voice mode and voice assistant."
       }
     },
     {
@@ -70,6 +70,18 @@
       "description": {
         "zh": "通过 Chrome / Firefox 扩展驱动用户标签页的 browser_* 工具。",
         "en": "browser_* tools driving the user's tabs through the Chrome / Firefox extension."
+      }
+    },
+    {
+      "id": "browserWorkspace",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-browser-workspace",
+      "asset": "onenightcarnival-dsh-browser-workspace",
+      "ext": "tgz",
+      "title": { "zh": "浏览器工作区", "en": "Browser workspace" },
+      "description": {
+        "zh": "右侧栏内按会话隔离的 Chromium，支持网页浏览、标注和 Agent 操作。",
+        "en": "Browse, annotate and grant agent control in an isolated Chromium session in the right sidebar."
       }
     },
     {

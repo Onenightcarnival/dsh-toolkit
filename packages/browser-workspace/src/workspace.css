@@ -1,0 +1,398 @@
+.dsh-bw {
+  --bw-panel: var(--dsw-alias-bg-base, Canvas);
+  --bw-raised: var(--dsw-alias-bg-elevated, Canvas);
+  --bw-edge: var(--dsw-alias-border-l1, color-mix(in srgb, currentColor 16%, transparent));
+  --bw-hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, currentColor 9%, transparent));
+  --bw-accent: var(--dsw-alias-label-accent, #527ce6);
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  font: inherit;
+  color: inherit;
+}
+.dsh-bw button,
+.dsh-bw textarea {
+  font: inherit;
+  color: inherit;
+}
+.dsh-bw button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 3px 8px;
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.dsh-bw button:hover,
+.dsh-bw button[aria-expanded='true'] {
+  background: var(--bw-hover);
+}
+.dsh-bw button:focus-visible,
+.dsh-bw textarea:focus-visible {
+  outline: 2px solid var(--bw-accent);
+  outline-offset: 1px;
+}
+.dsh-bw button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.dsh-bw button svg {
+  flex: none;
+}
+.dsh-bw-actions {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex: none;
+  padding: 4px 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  background: var(--bw-panel);
+  border-block-end: 1px solid var(--bw-edge);
+}
+.dsh-bw-actions > button {
+  flex: none;
+}
+.dsh-bw-location {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.dsh-bw-location input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--bw-edge);
+  background: var(--bw-hover);
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.dsh-bw-location input:focus-visible {
+  outline: 2px solid var(--bw-accent);
+  outline-offset: -1px;
+}
+.dsh-bw-actions .dsh-bw-mark-button {
+  font-weight: 550;
+  background: var(--bw-hover);
+  border-color: var(--bw-edge);
+}
+.dsh-bw-actions button[aria-pressed='true'] {
+  color: var(--bw-accent);
+  border-color: color-mix(in srgb, var(--bw-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--bw-accent) 12%, var(--bw-panel));
+}
+.dsh-bw .dsh-bw-icon {
+  width: 29px;
+  padding: 0;
+}
+.dsh-bw-menu,
+.dsh-bw-note,
+.dsh-bw-hint {
+  color: inherit;
+  background: var(--bw-raised);
+  border: 1px solid var(--bw-edge);
+  border-radius: 10px;
+  box-shadow: 0 4px 18px #0003;
+}
+.dsh-bw-menu {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: calc(100% + 3px);
+  width: min(244px, 96%);
+  padding: 5px;
+  display: grid;
+  max-height: calc(100cqh - 51px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-sizing: border-box;
+}
+.dsh-bw-indent {
+  width: 15px;
+  flex: none;
+}
+.dsh-bw-zoom {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px 2px 33px;
+}
+.dsh-bw-zoom span {
+  margin-inline-end: auto;
+}
+.dsh-bw-menu .dsh-bw-zoom button {
+  justify-content: center;
+  padding: 0 6px;
+  min-height: 25px;
+  min-width: 25px;
+  background: var(--bw-hover);
+  font-variant-numeric: tabular-nums;
+}
+.dsh-bw-device-button svg {
+  margin-inline-start: auto;
+}
+.dsh-bw-device-button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.dsh-bw-devices {
+  display: grid;
+  padding-inline-start: 16px;
+}
+.dsh-bw-device-status {
+  position: absolute;
+  inset-inline-end: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  z-index: 1;
+  padding: 2px 6px;
+  border: 1px solid var(--bw-edge);
+  border-radius: 7px;
+  background: var(--bw-raised);
+  font-size: 12px;
+}
+.dsh-bw-menu button {
+  justify-content: flex-start;
+  min-height: 31px;
+  gap: 9px;
+  text-align: start;
+}
+.dsh-bw-menu hr {
+  width: calc(100% - 12px);
+  margin: 3px auto;
+  border: 0;
+  border-top: 1px solid var(--bw-edge);
+}
+.dsh-bw-menu kbd {
+  margin-inline-start: auto;
+  font: inherit;
+  opacity: 0.65;
+}
+.dsh-bw-surface {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.dsh-bw-native,
+.dsh-bw-annotation {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.dsh-bw-native {
+  display: grid;
+  place-items: center;
+  background: var(--bw-hover);
+  overscroll-behavior: contain;
+}
+.dsh-bw-native canvas {
+  outline: none;
+  background: white;
+  user-select: none;
+  touch-action: none;
+}
+.dsh-bw-keys {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.dsh-bw-tabs {
+  display: flex;
+  overflow-x: auto;
+  padding: 3px;
+  gap: 3px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.dsh-bw-tabs div {
+  display: flex;
+  min-width: 95px;
+  max-width: 185px;
+}
+.dsh-bw-tabs button:first-child {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-bw-tabs [aria-current='page'] {
+  background: var(--bw-hover);
+  color: var(--bw-accent);
+}
+.dsh-bw-popover {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  max-height: 90%;
+  overflow: auto;
+  width: min(330px, 95%);
+  box-sizing: border-box;
+  padding: 8px;
+  background: var(--bw-raised);
+  border: 1px solid var(--bw-edge);
+  border-radius: 9px;
+  box-shadow: 0 4px 16px #0002;
+  font-size: 13px;
+  z-index: 2;
+}
+.dsh-bw-popover > button {
+  display: block;
+  text-align: start;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-bw-popover header,
+.dsh-bw-popover form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dsh-bw-popover input {
+  flex: 1;
+  min-width: 0;
+  color: inherit;
+  background: var(--bw-panel);
+  border: 1px solid var(--bw-edge);
+  border-radius: 5px;
+  padding: 6px;
+}
+.dsh-bw-annotation {
+  z-index: 2;
+  background: #15192230;
+}
+.dsh-bw-capture {
+  position: absolute;
+  overflow: hidden;
+  touch-action: none;
+}
+.dsh-bw-capture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+.dsh-bw-outline {
+  position: absolute;
+  border: 2px solid #3778d7;
+  box-sizing: border-box;
+  background: #3778d721;
+  pointer-events: none;
+}
+.dsh-bw-note,
+.dsh-bw-hint {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  box-sizing: border-box;
+  font-size: 13px;
+}
+.dsh-bw-hint {
+  padding: 5px 8px 5px 12px;
+}
+.dsh-bw-hint button {
+  font-size: 11px;
+  min-height: 22px;
+  padding: 0 5px;
+  margin-inline-start: 4px;
+  border-color: var(--bw-edge);
+}
+.dsh-bw-note {
+  width: 320px;
+  display: grid;
+  gap: 9px;
+  padding: 11px;
+}
+.dsh-bw-note header,
+.dsh-bw-note footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dsh-bw-note header button {
+  margin-inline-start: auto;
+}
+.dsh-bw-note strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.dsh-bw-thumb {
+  width: 36px;
+  height: 30px;
+  flex: none;
+  object-fit: contain;
+  border: 1px solid var(--bw-edge);
+  border-radius: 4px;
+}
+.dsh-bw-note textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 57px;
+  padding: 7px;
+  resize: vertical;
+  background: var(--bw-panel);
+  border: 1px solid var(--bw-edge);
+  border-radius: 6px;
+}
+.dsh-bw-note footer {
+  justify-content: flex-end;
+}
+.dsh-bw-note button[type='submit'] {
+  color: white;
+  background: #285ca7;
+}
+.dsh-bw-message {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+@container (max-width: 480px) {
+  .dsh-bw-mark-button span {
+    display: none;
+  }
+  .dsh-bw-actions {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+  .dsh-bw-actions .dsh-bw-mark-button {
+    width: 29px;
+    padding: 0;
+  }
+}
+@container (max-width: 270px) {
+  .dsh-bw-actions .dsh-bw-icon,
+  .dsh-bw-actions .dsh-bw-mark-button {
+    width: 24px;
+  }
+  .dsh-bw-location input {
+    padding-inline: 4px;
+  }
+}

@@ -143,7 +143,7 @@ test('engine: a saved request captures values that later requests of the scope s
   assert.deepEqual(values.map(target.id), { token: 'secret-token-1', session: 'sess-1' })
   assert.deepEqual(values.list(target.id).map(v => [v.name, v.requestId]), [['session', login.id], ['token', login.id]])
   assert.doesNotMatch(JSON.stringify(values.list(target.id)), /secret-token-1/)
-  assert.equal(statSync(values.path).mode & 0o777, 0o600)
+  if (process.platform !== 'win32') assert.equal(statSync(values.path).mode & 0o777, 0o600)
 
   // The captured value takes the place of the target variable of the same name; the agent's requests use it too.
   const me = await engine.send('chain', { method: 'GET', path: '/me', query: { s: '{{session}}' }, headers: { Authorization: 'Bearer {{token}}', 'X-Session': '{{session}}' } }, { source: 'agent' })

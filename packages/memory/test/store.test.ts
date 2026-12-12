@@ -45,17 +45,20 @@ test('global access permits editing human-written fields and disabling it blocks
 })
 
 test('stale writers are rejected and a concurrent writer surfaces as busy without altering committed data', (t) => {
-  const store = fixture(t, { busyTimeout: 0 }), other = new MemoryStore(store.path, { busyTimeout: 0 })
-  t.after(() => other.close())
-  const committed = store.commit({ baseRevision: 0, summary: 'Human edit', changes: [{ id: 'profile', kind: 'profile', fields: { name: 'A' } }] }, 'human')
-  assert.throws(() => other.commit({ baseRevision: 0, summary: 'Stale', changes: [] }, 'human'), /conflict/)
-  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void } }
-  const writer = new DatabaseSync(store.path)
-  writer.exec('PRAGMA busy_timeout = 0; BEGIN IMMEDIATE')
+  const store = fixture(t, { busyTimeout: 0 })
+  const other = new MemoryStore(store.path, { busyTimeout: 0 })
   try {
-    assert.throws(() => other.commit({ baseRevision: 1, summary: 'Locked', changes: [{ id: 'profile', kind: 'profile', fields: { name: 'B' } }] }, 'human'), /busy/)
-  } finally { writer.exec('ROLLBACK'); writer.close() }
-  assert.deepEqual(other.read(), committed)
+    const committed = store.commit({ baseRevision: 0, summary: 'Human edit', changes: [{ id: 'profile', kind: 'profile', fields: { name: 'A' } }] }, 'human')
+    assert.throws(() => other.commit({ baseRevision: 0, summary: 'Stale', changes: [] }, 'human'), /conflict/)
+    const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as { DatabaseSync: new (path: string) => { exec(sql: string): void; close(): void } }
+    const writer = new DatabaseSync(store.path)
+    try {
+      writer.exec('PRAGMA busy_timeout = 0; BEGIN IMMEDIATE')
+      assert.throws(() => other.commit({ baseRevision: 1, summary: 'Locked', changes: [{ id: 'profile', kind: 'profile', fields: { name: 'B' } }] }, 'human'), /busy/)
+      writer.exec('ROLLBACK')
+    } finally { writer.close() }
+    assert.deepEqual(other.read(), committed)
+  } finally { other.close() }
 })
 test('references, required content and atomic batch validation', (t) => {
   const store = fixture(t)

@@ -635,6 +635,15 @@ importers:
         specifier: ^4.1.11
         version: 4.1.11(@opentelemetry/api@1.9.1)(@types/node@22.20.4)(jsdom@26.1.0)(vite@6.4.3(@types/node@22.20.4)(yaml@2.9.1))
 
+  packages/browser-workspace:
+    devDependencies:
+      playwright-core:
+        specifier: 1.63.0
+        version: 1.63.0
+      ws:
+        specifier: ^8.21.0
+        version: 8.21.3
+
   packages/config-center:
     devDependencies:
       '@deepseek-ai/cordis':
@@ -1150,6 +1159,9 @@ importers:
       '@onenightcarnival/dsh-bridge-browser':
         specifier: workspace:*
         version: link:../browser-bridge
+      '@onenightcarnival/dsh-browser-workspace':
+        specifier: workspace:*
+        version: link:../browser-workspace
       '@onenightcarnival/dsh-config-center':
         specifier: workspace:*
         version: link:../config-center

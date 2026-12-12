@@ -1,0 +1,3 @@
+- insert:
+    - id: browser-workspace
+      name: '@onenightcarnival/dsh-browser-workspace'

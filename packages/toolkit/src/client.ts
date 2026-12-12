@@ -11,6 +11,7 @@ import * as s3 from '../../s3/src/client/index.tsx'
 import * as http from '../../http/src/client/index.tsx'
 import * as subscriptions from '../../subscriptions/src/client/index.tsx'
 import * as bridge from '../../browser-bridge/src/client/index.js'
+import * as browserWorkspace from '../../browser-workspace/src/client.jsx'
 import * as configCenter from '../../config-center/src/client/index.tsx'
 import * as gateway from '../../gateway/src/client/index.tsx'
 import * as html from '../../html/src/client/index.tsx'
@@ -31,6 +32,7 @@ const PLUGINS: Record<Module, unknown> = {
   http: { name: 'http-client', ...http },
   otel: otelClient('@onenightcarnival/dsh-toolkit'),
   browser: { name: 'bridge-browser-client', ...bridge },
+  browserWorkspace: { name: 'browser-workspace-client', ...browserWorkspace },
   subscriptions: { name: 'subscriptions-client', ...subscriptions },
   configCenter: { name: 'config-center-client', ...configCenter },
   gateway: { name: 'gateway-client', ...gateway },

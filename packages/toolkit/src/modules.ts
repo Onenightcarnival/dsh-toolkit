@@ -1,5 +1,5 @@
 /** Shared host and client mount order. */
-export const MODULES = ['rdb', 's3', 'http', 'otel', 'browser', 'subscriptions', 'configCenter', 'memory', 'gateway', 'html', 'voice', 'livechat'] as const
+export const MODULES = ['rdb', 's3', 'http', 'otel', 'browser', 'browserWorkspace', 'subscriptions', 'configCenter', 'memory', 'gateway', 'html', 'voice', 'livechat'] as const
 export type Module = typeof MODULES[number]
 
 export const MODULES_API = '/api/dsh-toolkit/modules'

@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-subscriptions",
-  "version": "0.9.14",
+  "version": "0.9.15",
   "description": "ChatGPT subscription models through Sign in with ChatGPT for DeepSeek Harness",
   "author": "onenightcarnival",
   "license": "MIT",

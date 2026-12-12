@@ -11,6 +11,7 @@
 | [`@onenightcarnival/dsh-http`](packages/http/README.zh.md) | HTTP API 请求工具：宿主保管凭证的 API 目标、请求构造器、响应查看器、共享历史，`http_*` 工具 | 侧边栏「HTTP」 |
 | [`@onenightcarnival/dsh-otel`](packages/otel/README.md) | OpenTelemetry GenAI 上报到 Langfuse 等 OTLP 后端 | 设置 → 可观测 |
 | [`@onenightcarnival/dsh-bridge-browser`](packages/browser-bridge/README.zh.md) | 浏览器桥：`browser_*` 工具经 Chrome / Firefox 扩展操作用户的标签页 | 设置 → 通用设置 → 浏览器桥地址 |
+| [`@onenightcarnival/dsh-browser-workspace`](packages/browser-workspace/README.zh.md) | 按会话启动 Chromium 浏览上下文，支持网页标注和 Agent 操作 | 右侧栏「浏览器工作区」 |
 | [`@onenightcarnival/dsh-subscriptions`](packages/subscriptions/README.zh.md) | 通过 Sign in with ChatGPT 使用 ChatGPT 订阅模型 | 侧边栏「AI 订阅」 |
 | [`@onenightcarnival/dsh-config-center`](packages/config-center/README.zh.md) | MCP 与技能管理、专属 uv / Python 环境、内置插件常用设置 | 主侧栏 → MCP / 技能；设置 → 环境依赖 / 内置插件 → 常用设置 |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.zh.md) | 分层履历、项目经验、人工修正与版本历史，`memory_*` 工具 | 左侧栏「记忆」 |
@@ -18,7 +19,7 @@
 | [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.zh.md) | 语音模式：说话成为会话的下一条消息，回复逐句朗读，说话即可打断；语音识别与合成使用 OpenRouter | 会话输入框的语音按钮 |
 | [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 语音助手：在任意会话的右侧栏与 Gemini Live、Qwen-Omni-Realtime 或 OpenAI GPT Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体 | 会话输入框的「语音助手」按钮 |
-| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十二个插件的集成包 | 各模块对应入口 |
+| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十三个插件的集成包 | 各模块对应入口 |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.zh.md) | Chrome / Firefox MV3 扩展，与浏览器桥配对 | 浏览器侧边栏 |
 
 ## 运行时兼容性
@@ -45,8 +46,8 @@
 
 | 文件 | 用途 |
 |---|---|
-| `onenightcarnival-dsh-toolkit-<版本>.tgz` | 集成安装十二个插件 |
-| `onenightcarnival-dsh-rdb-<版本>.tgz` 等十二个 | 单独安装某一个插件 |
+| `onenightcarnival-dsh-toolkit-<版本>.tgz` | 集成安装十三个插件 |
+| `onenightcarnival-dsh-rdb-<版本>.tgz` 等十三个 | 单独安装某一个插件 |
 | `dsh-browser-extension-chrome-<版本>.zip` | Chrome 扩展，解压后以未打包扩展加载 |
 | `SHA256SUMS.txt` | 校验和 |
 
@@ -80,7 +81,7 @@ dsh web
 
 | 路径 | 职责 |
 |---|---|
-| `packages/{rdb,s3,http,otel,browser-bridge,subscriptions,config-center,memory,gateway,html,voice,livechat}` | 十二个独立插件 |
+| `packages/{rdb,s3,http,otel,browser-bridge,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat}` | 十三个独立插件 |
 | `packages/toolkit` | 模块配置、宿主挂载、界面挂载与 typert 注册 |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 扩展 |
 | `benchmark` | 浏览器操作的 Playwright 对照评测 |
@@ -104,7 +105,7 @@ pnpm run test
 pnpm run lint         # 规则检查，含格式规则
 pnpm run format       # 按格式规则改写
 pnpm run format:check # 只检查格式，不改写
-pnpm run package      # dist/：十三个 tgz、扩展 zip、SHA256SUMS.txt
+pnpm run package      # dist/：十四个 tgz、扩展 zip、SHA256SUMS.txt
 
 pnpm --filter @onenightcarnival/dsh-rdb run build      # 单个包
 pnpm --filter dsh-browser-extension run build:firefox
@@ -131,7 +132,7 @@ pnpm --filter dsh-browser-extension run build:firefox
 | 宿主依赖 | `@deepseek-ai/*` 由 dsh 提供；其余依赖按各包构建配置内联 |
 | 客户端内联库 | `@deepseek-ai/dsh-util-crypto` 与 `@deepseek-ai/dsh-util-workspace-path` 编译进客户端产物；引用它们的包在 devDependencies 中声明 |
 | 技能文件 | `scripts/build-plugin.mjs` 的 `markdownText` 将宿主构建中导入的 `.md` 作为文本载入 |
-| 集成包 | 直接编译十二个子包的源码；类型检查覆盖同一组源码 |
+| 集成包 | 直接编译十三个子包的源码；类型检查覆盖同一组源码 |
 | 类型检查范围 | 各包的 `typecheck` 覆盖 TypeScript 源码与 TypeScript 测试；browser-bridge 的测试使用 `tests/tsconfig.json` |
 | 下标访问 | 各包的 `tsconfig.json` 启用 `noUncheckedIndexedAccess`；下标与索引签名的读取结果包含 `undefined` |
 | 运行时版本 | `pnpm-workspace.yaml` 的 overrides 统一锁定 |

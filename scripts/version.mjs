@@ -25,6 +25,7 @@ const FILES = [
   { path: 'packages/otel/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/otel/src/index.js', field: /^(export const PLUGIN_VERSION = )'([^']*)'/m, quote: '\'' },
   { path: 'packages/browser-bridge/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
+  { path: 'packages/browser-workspace/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/config-center/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/gateway/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },
   { path: 'packages/html/package.json', field: /^(\s*"version":\s*)"([^"]*)"/m },

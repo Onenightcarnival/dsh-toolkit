@@ -27,10 +27,11 @@ function record(dir, metafile) {
 
 /**
  * Write THIRD_PARTY_LICENSES.txt of a package from the bundles built for it in this process.
- * @param {{ dir: string, sources?: string[] }} options sources: directories whose SOURCE_NOTICES.txt apply (default: dir)
+ * @param {{ dir: string, sources?: string[], copiedFiles?: string[] }} options copiedFiles: original dependency files copied outside esbuild
  */
-export function writeNotices({ dir, sources }) {
-  writeThirdPartyNotices({ dir, files: bundled.get(dir) ?? [], ...(sources === undefined ? {} : { sources }) })
+export function writeNotices({ dir, sources, copiedFiles = [] }) {
+  const files = [...(bundled.get(dir) ?? []), ...copiedFiles]
+  writeThirdPartyNotices({ dir, files, sources })
 }
 
 /** Resolves CLIENT_INLINED imports to their files ahead of the `@deepseek-ai/*` external pattern. */
