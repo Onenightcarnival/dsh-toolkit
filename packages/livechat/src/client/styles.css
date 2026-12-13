@@ -37,8 +37,9 @@
 .dsh-livechat-work-detail[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; }
 .dsh-livechat button:disabled { opacity: 0.5; cursor: default; }
 .dsh-livechat-entry-button { display: inline-flex; flex: none; }
-.dsh-livechat-open { width: 28px; padding: 0; flex: none; }
-.dsh-livechat-open svg { width: 18px; height: 18px; }
+/* Two-class selectors: the square shape holds whichever order the shell loads its button styles in. */
+.dsh-livechat-entry-button .dsh-livechat-open { width: 28px; padding: 0; flex: none; }
+.dsh-livechat-entry-button .dsh-livechat-open svg { width: 18px; height: 18px; flex: none; }
 .dsh-livechat-entry-button[data-calling='true'] .dsh-livechat-open { color: #32c56c; background: rgba(50, 197, 108, 0.14); }
 .dsh-livechat-source { align-self: flex-end; margin-bottom: 4px; padding: 0 9px; border: 1px solid rgba(77, 107, 254, 0.45); border-radius: 99px; background: rgba(77, 107, 254, 0.1); color: var(--dsw-alias-label-accent, #4d6bfe); font-size: 12px; line-height: 20px; cursor: pointer; transition: box-shadow 0.3s ease; }
 .dsh-livechat-source[data-inline='true'] { display: inline-block; margin: 0 6px 0 0; vertical-align: baseline; }
