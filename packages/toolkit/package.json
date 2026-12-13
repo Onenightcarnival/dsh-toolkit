@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-toolkit",
-  "version": "0.9.15",
+  "version": "0.10.0",
   "description": "All Onenightcarnival plugins for DeepSeek Harness (dsh) in one self-contained package: relational databases (dsh-rdb), S3 storage (dsh-s3), HTTP API client (dsh-http), OpenTelemetry export (dsh-otel), browser bridge (dsh-bridge-browser), isolated browser workspace (dsh-browser-workspace), configuration center (dsh-config-center), career memory (dsh-memory), API gateway (dsh-gateway), HTML design (dsh-html), voice mode (dsh-voice), live chat (dsh-livechat); ChatGPT subscription models (dsh-subscriptions)",
   "author": "onenightcarnival",
   "license": "MIT",
@@ -28,7 +28,7 @@
     "livechat"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -73,21 +73,21 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh-app-boot": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-attachment": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-home-paths": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-storage-domain": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-subprocess": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5",
-    "@deepseek-ai/schemastery": "3.19.0",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@onenightcarnival/dsh-bridge-browser": "workspace:*",
     "@onenightcarnival/dsh-browser-workspace": "workspace:*",
     "@onenightcarnival/dsh-config-center": "workspace:*",
@@ -97,20 +97,20 @@
     "@onenightcarnival/dsh-http": "workspace:*",
     "@onenightcarnival/dsh-subscriptions": "workspace:*",
     "@types/node": "^22.20.0",
-    "@types/react": "~18.3.1",
+    "@types/react": "~19.3.0",
     "esbuild": "^0.25.0",
     "typescript": "~5.7.2",
     "@onenightcarnival/dsh-memory": "workspace:*",
     "@onenightcarnival/dsh-gateway": "workspace:*",
-    "@deepseek-ai/dsh-error": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
     "@onenightcarnival/dsh-html": "workspace:*",
     "@onenightcarnival/dsh-voice": "workspace:*",
     "@onenightcarnival/dsh-livechat": "workspace:*",
-    "@deepseek-ai/dsh-skill": "0.2.2-rc.5",
-    "@deepseek-ai/dsh-util-workspace-path": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.1",
     "dompurify": "^3.4.16",
     "entities": "^6.0.1",
     "parse5": "^7.3.0",
-    "@types/react-dom": "^18.3.5"
+    "@types/react-dom": "~19.3.0"
   }
 }

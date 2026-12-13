@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-html",
-  "version": "0.9.15",
+  "version": "0.10.0",
   "description": "HTML design for DeepSeek Harness (dsh): an HTML preview in the right sidebar that quotes a picked element into the chat input, edits text, styles and CSS variables in place with undo, and exports standalone HTML, ZIP and PDF, with skills for prototypes, slide decks and reports.",
   "author": "onenightcarnival",
   "license": "MIT",
@@ -23,7 +23,7 @@
     "slides"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.5"
+    "dsh": ">=0.3.0-rc.1"
   },
   "dsh": {
     "bundle": {
@@ -63,23 +63,23 @@
     "test": "node --experimental-transform-types --test test/*.test.ts"
   },
   "peerDependencies": {
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "^4.1.0",
-    "@deepseek-ai/dsh-host-webserver": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-skill": "^0.2.2-rc.5",
-    "@deepseek-ai/dsh-util-workspace-path": "^0.2.2-rc.5",
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-skill": "^0.3.0-rc.1",
+    "@deepseek-ai/dsh-util-workspace-path": "^0.3.0-rc.1",
     "@types/node": "^22.20.0",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "^18.3.5",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
     "dompurify": "^3.4.16",
     "entities": "^6.0.1",
     "esbuild": "^0.25.0",
     "parse5": "^7.3.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "~5.7.2"
   }
 }

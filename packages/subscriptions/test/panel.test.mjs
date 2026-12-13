@@ -5,13 +5,13 @@ import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
-import { createRoot } from 'react-dom/client'
-import { Simulate } from 'react-dom/test-utils'
 
 const dom = new JSDOM('<!doctype html><html lang="en"><body><div id="root"></div></body></html>', { url: 'http://localhost' })
 globalThis.window = dom.window
 globalThis.document = dom.window.document
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
+// react-dom reads the DOM globals once at load; the input event path depends on them.
+const { createRoot } = await import('react-dom/client')
 dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true }
 const result = await build({ entryPoints: [fileURLToPath(new URL('../src/client/Panel.tsx', import.meta.url))], bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', external: ['react', 'react/jsx-runtime'] })
 const module = { exports: {} }
@@ -86,7 +86,8 @@ test('context editor saves shorthand, preserves preferences, validates limits an
     save: async (next) => { if (fail) throw new Error('Save failed'); saves++; prefs = next },
   }
   const input = () => document.querySelector('input[aria-label="Model One Context"]')
-  const change = async (value) => { await act(async () => Simulate.change(input(), { target: { value } })) }
+  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set
+  const change = async (value) => { await act(async () => { setValue.call(input(), value); input().dispatchEvent(new window.Event('input', { bubbles: true })) }) }
   const submit = async () => { await act(async () => input().closest('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))) }
   const root = createRoot(document.getElementById('root'))
   try {

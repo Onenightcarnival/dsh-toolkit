@@ -154,7 +154,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const gateway = ctx.get('typertGateway') as unknown as GatewayCandidate | undefined
   const connection = ctx.get('connection') as unknown as HostConnectionLike | undefined
   if (gateway === undefined || !hasRemoteWireStream(gateway)) {
-    throw new Error('bridge-browser: dsh 0.2.2-rc.5 or a compatible newer runtime is required (Gateway wireStream unavailable)')
+    throw new Error('bridge-browser: dsh 0.3.0-rc.1 or a compatible newer runtime is required (Gateway wireStream unavailable)')
   }
   if (connection === undefined) throw new Error('bridge-browser: dsh connection service is required')
   const tokenRes = await resolveToken(resolved.token)
@@ -259,8 +259,14 @@ function mountBridge(
     purgeSession,
   })
 
+  // Admission of both bridge paths belongs to the bridge: the handshake verifies the
+  // token or the loopback extension origin, and the discovery payload carries no secret.
+  const bridgePaths = new Set([BRIDGE_PATH, BRIDGE_CONFIG_PATH])
+  ctx.on('webserver/authorize', request => bridgePaths.has(request.url.pathname) ? { kind: 'allow' } : undefined, { prepend: true })
+
   const route: WebUpgradeRoute = {
     path: BRIDGE_PATH,
+    auth: 'anonymous',
     handler: (req, socket, head) => { server.handleUpgrade(req, socket, head) },
   }
   ctx.effect(() => ctx.webServer.registerUpgrade(route), 'bridge-browser: /ext/bridge upgrade route')
@@ -279,6 +285,7 @@ function mountBridge(
   const configRoute: WebRoute = {
     kind: 'exact',
     path: BRIDGE_CONFIG_PATH,
+    auth: 'anonymous',
     handler: (_req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ wsUrl: bridgeWsUrl() }))

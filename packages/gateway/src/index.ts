@@ -40,8 +40,6 @@ export interface Config {
 
 const INITIAL_KEY_NAME = 'default'
 
-interface ConnectionLike { requestRejection?: (request: IncomingMessage) => number | undefined }
-
 export function apply(ctx: Context, config: Config = {}): void {
   if (config.enabled === false) return
   const dir = config.dataDir ?? dshHomePath('gateway')
@@ -98,10 +96,6 @@ export function apply(ctx: Context, config: Config = {}): void {
   // ---- management API on the host web server ----
   const guard = (req: IncomingMessage, res: ServerResponse, ...methods: string[]): boolean => {
     if (!isLoopbackRequest(req)) { writeJson(res, 403, { error: 'forbidden: loopback-only' }); return false }
-    const connection = ctx.get('connection') as ConnectionLike | undefined
-    let status: number | undefined
-    try { status = connection?.requestRejection ? connection.requestRejection(req) : 503 } catch { status = 403 }
-    if (status !== undefined) { writeJson(res, status, { error: status === 401 ? 'unauthorized: browser session required' : status === 503 ? 'unavailable' : 'forbidden' }); return false }
     if (!methods.includes(req.method ?? 'GET')) { writeJson(res, 405, { error: `method not allowed: ${String(req.method)}` }); return false }
     return true
   }
@@ -162,7 +156,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     } },
   ]
   ctx.effect(() => {
-    const disposers = routes.map(route => ctx.webServer.register(route))
+    const disposers = routes.map(route => ctx.webServer.register({ ...route, auth: 'required' }))
     return () => { for (const dispose of disposers) dispose() }
   }, 'gateway: management routes')
 }

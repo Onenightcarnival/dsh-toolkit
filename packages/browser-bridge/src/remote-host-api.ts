@@ -644,8 +644,8 @@ function invokeTarget(call: HostRpcCall): InvokeTarget | { readonly error: HostR
     case 'session.list':
       return { namespace: 'session', method: 'list', args: { _request: call.payload } }
     case 'session.modelCatalog':
-      // Host-generation catalog: no request object, signal only.
-      return { namespace: 'session', method: 'modelCatalog', args: {} }
+      // Deployment model catalog of the Host `models` namespace: no request object, signal only.
+      return { namespace: 'models', method: 'catalog', args: {} }
     case 'session.create':
     case 'session.selectModel':
     case 'session.attachment':

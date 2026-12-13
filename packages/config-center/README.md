@@ -2,13 +2,13 @@
 
 **English** | [中文](README.zh.md)
 
-Configuration center for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): MCP server management in the main sidebar, and common settings of built-in plugins in Settings → Plugins.
+Configuration center for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): MCP server management in the main sidebar, and common settings of built-in plugins in Settings → Common settings.
 
 | Entry | Content |
 |---|---|
 | Sidebar → MCP (before AI Subscriptions) | Server list with live state; add, edit, enable / disable, delete; connection test |
 | Sidebar → Skills (below MCP) | ZIP installation, enable / disable, delete, metadata and source previews |
-| Settings → Plugins → Common settings | Common options of built-in plugins: round limit of goal mode; switch and trigger threshold of automatic context compaction |
+| Settings → Common settings | Common options of built-in plugins: round limit of goal mode; switch and trigger threshold of automatic context compaction |
 | Settings → Environment dependencies | Install, check and repair the plugin-owned uv / uvx runtime |
 
 ## Local logs

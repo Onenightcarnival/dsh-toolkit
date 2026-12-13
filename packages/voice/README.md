@@ -109,4 +109,4 @@ pnpm --filter @onenightcarnival/dsh-voice run typecheck
 pnpm --filter @onenightcarnival/dsh-voice run test
 ```
 
-Requires Node.js 24 and pnpm 11.
+Requires Node.js 24.22.3 or newer and pnpm 11.

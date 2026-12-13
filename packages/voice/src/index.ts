@@ -94,7 +94,6 @@ interface CredentialsLike {
 }
 
 interface Services {
-  get(name: 'connection'): { requestRejection?: (req: IncomingMessage) => number | undefined } | undefined
   get(name: 'credentials'): CredentialsLike | undefined
 }
 
@@ -183,12 +182,9 @@ function applyImpl(ctx: Context, config?: Config): void {
     return key
   }
 
-  /** Trust fence: loopback, browser session and method. */
+  /** Trust fence after route admission: loopback and method. */
   const guard = (req: IncomingMessage, ...methods: Array<'GET' | 'POST' | 'PUT'>): void => {
     if (!isLoopbackRequest(req)) throw new RouteError(403, 'invalid', 'forbidden: loopback-only')
-    let status: number | undefined
-    try { status = services.get('connection')?.requestRejection?.(req) } catch { status = undefined }
-    if (status !== undefined) throw new RouteError(status, 'invalid', status === 401 ? 'unauthorized: browser session required' : 'forbidden')
     if (!methods.includes(req.method as 'GET')) throw new RouteError(405, 'invalid', `method not allowed: ${String(req.method)}`)
   }
 
@@ -203,6 +199,7 @@ function applyImpl(ctx: Context, config?: Config): void {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path,
+      auth: 'required',
       handler: async (req: IncomingMessage, res: ServerResponse) => {
         try {
           await run(req, res)

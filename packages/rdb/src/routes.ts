@@ -13,7 +13,6 @@ export interface RouteDeps {
   store: ProfileStore
   engine: RdbEngine
   onSettingsChange: () => void
-  rejection?: (req: IncomingMessage) => number | undefined
 }
 
 interface Route {
@@ -34,9 +33,6 @@ export function makeRoutes(deps: RouteDeps): Route[] {
 
   const guard = (req: IncomingMessage, res: ServerResponse, ...methods: string[]): boolean => {
     if (!isLoopbackRequest(req)) { writeJson(res, 403, { error: 'forbidden: loopback-only' }); return false }
-    let status: number | undefined
-    try { status = deps.rejection?.(req) } catch { status = undefined }
-    if (status !== undefined) { writeJson(res, status, { error: status === 401 ? 'unauthorized: browser session required' : 'forbidden' }); return false }
     if (!methods.includes(req.method ?? 'GET')) { writeJson(res, 405, { error: `method not allowed: ${req.method}` }); return false }
     return true
   }

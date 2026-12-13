@@ -1,5 +1,5 @@
 /**
- * Settings → Plugins → Common settings: one card per composition entry, one
+ * Settings → Common settings: one card per composition entry, one
  * field per registry option. A blank field keeps the upstream default.
  */
 import { useCallback, useEffect, useState, type JSX } from 'react'

@@ -22,12 +22,6 @@ export interface RouteDeps {
   engine: S3Engine
   /** Called after each settings write; the host re-syncs tool registration. */
   onSettingsChange: () => void
-  /**
-   * Optional browser-session check (dsh-client-connection's
-   * `requestRejection`): returns 401/403 to refuse, undefined to allow.
-   * Absent on kernels without the service; the loopback fence still applies.
-   */
-  rejection?: (req: IncomingMessage) => number | undefined
 }
 
 interface Route {
@@ -57,13 +51,6 @@ export function makeRoutes(deps: RouteDeps): Route[] {
   const guard = (req: IncomingMessage, res: ServerResponse, ...methods: string[]): boolean => {
     if (!isLoopbackRequest(req)) {
       writeJson(res, 403, { error: 'forbidden: loopback-only' })
-      return false
-    }
-    // Browser-session check: requests without the GUI cookie get 401.
-    let status: number | undefined
-    try { status = deps.rejection?.(req) } catch { status = undefined }
-    if (status !== undefined) {
-      writeJson(res, status, { error: status === 401 ? 'unauthorized: browser session required' : 'forbidden' })
       return false
     }
     if (!methods.includes(req.method ?? 'GET')) {

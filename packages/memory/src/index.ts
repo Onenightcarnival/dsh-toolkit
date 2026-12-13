@@ -2,14 +2,13 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
-import type { IncomingMessage } from 'node:http'
 import { API, type Commit } from './model.ts'
 import { MemoryStore } from './store.ts'
 import { MemoryError } from './validate.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { registerMemoryTools } from './registration.ts'
 export const name = 'memory'
-export const inject = ['webServer', 'tools', 'systemPrompt', 'connection']
+export const inject = ['webServer', 'tools', 'systemPrompt']
 export interface Config { enabled?: boolean }
 
 /**
@@ -21,13 +20,8 @@ export function apply(ctx: Context, config: Config = {}): void {
   const store = new MemoryStore()
   ctx.effect(() => () => store.close(), 'memory: store')
   const syncTools = registerMemoryTools(ctx, store)
-  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: API, handler: async (req, res) => {
+  ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: API, auth: 'required', handler: async (req, res) => {
     if (!isLoopbackRequest(req)) return writeJson(res, 403, { error: 'forbidden' })
-    const connection = ctx.get('connection') as { requestRejection?: (r: IncomingMessage) => number | undefined } | undefined
-    if (!connection?.requestRejection) return writeJson(res, 503, { error: 'unavailable' })
-    let rejected: number | undefined
-    try { rejected = connection.requestRejection(req) } catch { return writeJson(res, 403, { error: 'forbidden' }) }
-    if (rejected !== undefined) return writeJson(res, rejected, { error: 'forbidden' })
     try {
       if (req.method === 'GET') {
         const diff = new URL(req.url ?? '/', 'http://localhost').searchParams.get('diff')

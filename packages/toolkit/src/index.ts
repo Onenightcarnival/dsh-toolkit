@@ -53,6 +53,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: MODULES_API,
+    auth: 'required',
     handler: (req: IncomingMessage, res: ServerResponse) => {
       res.writeHead(req.method === 'GET' ? 200 : 405, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
       res.end(req.method === 'GET' ? JSON.stringify(mounted) : '{}')
@@ -63,6 +64,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: SIDEBAR_API,
+    auth: 'required',
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       if (req.method !== 'GET' && req.method !== 'PUT') return writeJson(res, 405, {})
       if (req.method === 'PUT' && !isLoopbackRequest(req)) return writeJson(res, 403, {})

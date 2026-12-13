@@ -21,11 +21,14 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import WebSocket from 'ws'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionData from '@deepseek-ai/dsh-session-data-persisted'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native'
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import LlmService, { createUserMessage, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -53,7 +56,7 @@ afterEach(async () => {
  */
 const RemoteApiHost = {
   name: 'remote-api-host',
-  inject: ['sessions'],
+  inject: ['sessions', 'agents'],
   apply(ctx: Context, config: { cwd: string }): void {
     const gateway = {
       wireStream: {
@@ -79,11 +82,11 @@ const RemoteApiHost = {
       async invoke(request: { namespace: string; method: string; args: Record<string, unknown> }) {
         if (request.namespace === 'session' && request.method === 'create') {
           const payload = request.args.request as { sessionId?: string; cwd?: string }
-          const session = ctx.sessions.create(
-            SessionId(payload.sessionId ?? `session-${crypto.randomUUID()}`),
-            { meta: { cwd: payload.cwd ?? config.cwd } },
-          )
-          return { sessionId: session.id }
+          const { agent } = await ctx.agents.create({
+            sessionId: SessionId(payload.sessionId ?? `session-${crypto.randomUUID()}`),
+            meta: { cwd: payload.cwd ?? config.cwd },
+          })
+          return { sessionId: agent.session.id }
         }
         if (request.namespace === 'session' && request.method === 'list') {
           return {
@@ -125,13 +128,17 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
     '  config:',
     "    host: '127.0.0.1'",
     '    port: 0',
-    "- name: '@deepseek-ai/dsh-session'",
+    "- name: '@deepseek-ai/dsh-session-store'",
+    "- name: '@deepseek-ai/dsh-session-persistence-jsonl'",
+    '  config:',
+    `    root: '${join(root, 'sessions')}'`,
+    "- name: '@deepseek-ai/dsh-session-data-persisted'",
     "- name: '@deepseek-ai/dsh-session-projection'",
     "- name: '@deepseek-ai/dsh-user-questions'",
     "- name: '@deepseek-ai/dsh-agent'",
     "- name: '@deepseek-ai/dsh-system-prompt'",
     "- name: '@deepseek-ai/dsh-tools'",
-    "- name: '@deepseek-ai/dsh-tool-executor-native'",
+    "- name: '@deepseek-ai/dsh-tool-registry-native'",
     "- name: '@deepseek-ai/dsh-llm'",
     "- name: '@deepseek-ai/dsh-agent-loop'",
     `- name: '${apiHostName}'`,
@@ -153,13 +160,15 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
     ['@deepseek-ai/dsh-host-webserver', WebServer],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
+    ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlSessionPersistence],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionData],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-user-questions', UserQuestionService],
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-system-prompt', SystemPrompt],
     ['@deepseek-ai/dsh-tools', ToolRegistry],
-    ['@deepseek-ai/dsh-tool-executor-native', NativeToolExecutor],
+    ['@deepseek-ai/dsh-tool-registry-native', NativeToolRegistry],
     ['@deepseek-ai/dsh-llm', LlmService],
     ['@deepseek-ai/dsh-agent-loop', AgentLoop],
     [apiHostName, RemoteApiHost],
@@ -256,7 +265,7 @@ describe('real Loader composition', () => {
     // This snapshot arrives before async creation publishes the Agent. The
     // bridge's real agent/created listener must flush it into the new inbox.
     await followPage('before-create', 'Page: provisional tab')
-    const agent = await ctx.agentLoop.create(sessionId, { provider: 'test', model: 'test' })
+    const { agent } = await ctx.agents.create({ sessionId, agentOptions: { provider: 'test', model: 'test' } })
     expect(ctx.agents.get(sessionId)).toBe(agent)
     expect(agent.inbox.nextStep).toHaveLength(1)
     expect(agent.inbox.nextStep[0]?.content).toContainEqual({ type: 'text', text: expect.stringContaining('provisional tab') })

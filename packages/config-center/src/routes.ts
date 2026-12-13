@@ -29,11 +29,6 @@ export interface RouteDeps {
   testMcp(server: McpServer): Promise<McpTestResult>
   readSettings(): Promise<SettingsResponse>
   saveSettings(values: SettingValues): Promise<SettingsSaveResponse>
-  /**
-   * Browser-session check (dsh-client-connection's `requestRejection`):
-   * 401/403 to refuse, undefined to allow.
-   */
-  rejection?: (req: IncomingMessage) => number | undefined
 }
 
 interface Route {
@@ -46,12 +41,6 @@ export function makeRoutes(deps: RouteDeps): Route[] {
   const guard = (req: IncomingMessage, res: ServerResponse, ...methods: string[]): boolean => {
     if (!isLoopbackRequest(req)) {
       writeJson(res, 403, { error: 'forbidden: loopback-only' })
-      return false
-    }
-    let status: number | undefined
-    try { status = deps.rejection?.(req) } catch { status = undefined }
-    if (status !== undefined) {
-      writeJson(res, status, { error: status === 401 ? 'unauthorized: browser session required' : 'forbidden' })
       return false
     }
     if (!methods.includes(req.method ?? 'GET')) {
@@ -78,9 +67,6 @@ export function makeRoutes(deps: RouteDeps): Route[] {
     {
       kind: 'exact', path: API.logs,
       handler: async (req, res) => {
-        try {
-          if (!deps.rejection || deps.rejection(req) !== undefined) { writeJson(res, 401, { error: 'browser session required' }); return }
-        } catch { writeJson(res, 403, { error: 'forbidden' }); return }
         if (!guard(req, res, 'GET')) return
         try { writeJson(res, 200, await deps.logs?.read(new URL(req.url ?? '/', 'http://localhost').searchParams.get('source') ?? undefined) ?? { sources: [], text: '', truncated: false }) }
         catch { writeJson(res, 400, { error: '日志不可用' }) }

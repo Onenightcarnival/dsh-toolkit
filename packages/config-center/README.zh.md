@@ -2,13 +2,13 @@
 
 [English](README.md) | **中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的配置中心：主侧栏提供 MCP 服务器管理，「设置 → 内置插件」提供常用设置。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的配置中心：主侧栏提供 MCP 服务器管理，「设置 → 常用设置」提供内置插件的常用配置项。
 
 | 入口 | 内容 |
 |---|---|
 | 主侧栏 → MCP（AI 订阅前） | 服务器列表与运行状态；新增、编辑、启用 / 停用、删除；连接测试 |
 | 主侧栏 → 技能（MCP 下方） | ZIP 安装、启用 / 停用、删除、元数据与源文件预览 |
-| 设置 → 内置插件 → 常用设置 | 内置插件的常用配置项：goal 目标模式的轮数上限；上下文自动压缩的开关与触发阈值 |
+| 设置 → 常用设置 | 内置插件的常用配置项：goal 目标模式的轮数上限；上下文自动压缩的开关与触发阈值 |
 | 设置 → 环境依赖 | 安装、检测和修复配置中心专属的 uv / uvx 环境 |
 
 ## 本机日志

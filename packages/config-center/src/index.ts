@@ -7,7 +7,7 @@
 
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { Context, Fiber, FiberState } from '@deepseek-ai/cordis'
+import { Context, type Fiber, type FiberState } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { readProfilePatches, reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -62,8 +62,7 @@ interface Exclusive {
 
 interface Optional {
   get(name: 'hmr'): Exclusive | undefined
-  get(name: 'tools'): { schemas(): Array<{ name: string }> } | undefined
-  get(name: 'connection'): { requestRejection?: (req: unknown) => number | undefined } | undefined
+  get(name: 'tools'): { getAll(): ReadonlyArray<{ name: string }> } | undefined
 }
 
 export const apply = mountOnce('dsh-config-center', applyImpl)
@@ -108,10 +107,10 @@ function applyImpl(ctx: Context, config?: Config): void {
       const previous = readProfilePatches(BIN, profile)
       await writeFileAtomic(profile.patchPath, next, { mode: PRIVATE_FILE })
       try {
-        await reconcileProfilePatches(ctx.root, readProfilePatches(BIN, profile), BIN, required(result))
+        await reconcileProfilePatches(ctx[Context.root], readProfilePatches(BIN, profile), BIN, required(result))
       } catch (error) {
         await writeFileAtomic(profile.patchPath, before, { mode: PRIVATE_FILE })
-        await reconcileProfilePatches(ctx.root, previous, BIN)
+        await reconcileProfilePatches(ctx[Context.root], previous, BIN)
         throw error
       }
       return { result, application }
@@ -133,7 +132,7 @@ function applyImpl(ctx: Context, config?: Config): void {
 
   const toolNames = (): string[] => {
     try {
-      return optional.get('tools')?.schemas().map(schema => schema.name) ?? []
+      return optional.get('tools')?.getAll().map(tool => tool.name) ?? []
     } catch {
       return []
     }
@@ -215,14 +214,10 @@ function applyImpl(ctx: Context, config?: Config): void {
       const { application } = await mutate(document => writeSettings(document, values), () => enabling)
       return { ...await settings(), application }
     },
-    rejection: (req) => {
-      const connection = optional.get('connection')
-      return connection?.requestRejection ? connection.requestRejection(req) : 503
-    },
   })
 
   ctx.effect(() => {
-    const disposers = routes.map(route => ctx.webServer.register(route))
+    const disposers = routes.map(route => ctx.webServer.register({ ...route, auth: 'required' }))
     return () => { for (const dispose of disposers) dispose() }
   }, 'dsh-config-center: routes')
 }

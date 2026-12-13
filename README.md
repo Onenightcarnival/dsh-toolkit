@@ -13,7 +13,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | [`@onenightcarnival/dsh-bridge-browser`](packages/browser-bridge/README.md) | Browser bridge: `browser_*` tools driving the user's tabs through the Chrome / Firefox extension | Settings → General → Browser bridge address |
 | [`@onenightcarnival/dsh-browser-workspace`](packages/browser-workspace/README.md) | Browser workspace with isolated Chromium contexts, annotations and agent tools | Right sidebar → Browser workspace |
 | [`@onenightcarnival/dsh-subscriptions`](packages/subscriptions/README.md) | ChatGPT subscription models through Sign in with ChatGPT | Sidebar "AI subscriptions" |
-| [`@onenightcarnival/dsh-config-center`](packages/config-center/README.md) | MCP and skill management, dedicated uv / Python environment, common settings of built-in plugins | Sidebar → MCP / Skills; Settings → Environment dependencies / Plugins → Common settings |
+| [`@onenightcarnival/dsh-config-center`](packages/config-center/README.md) | MCP and skill management, dedicated uv / Python environment, common settings of built-in plugins | Sidebar → MCP / Skills; Settings → Common settings / Environment dependencies / Local logs |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.md) | Layered career records, lessons, human corrections, version history and `memory_*` tools | Sidebar "Memory" |
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.md) | Local API gateway: OpenAI Chat Completions / Responses and Anthropic Messages endpoints over the configured models, API keys, usage accounting | Sidebar "API gateway" |
 | [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input, edits text, styles and `:root` variables in place with undo, and exports standalone HTML, ZIP and PDF; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
@@ -26,7 +26,8 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 
 | Toolkit version | dsh runtime |
 |---|---|
-| 0.9.8+ | `0.2.2-rc.5` (workspace pin) |
+| 0.10.0+ | `0.3.0-rc.1` (workspace pin) |
+| 0.9.8 – 0.9.15 | `0.2.2-rc.5` |
 | 0.9.7 | `0.2.2-rc.4` |
 | 0.9.6 | `0.2.2-rc.3` |
 | 0.9.2 – 0.9.5 | `0.2.2-rc.2` |
@@ -95,7 +96,7 @@ Packages use the `@onenightcarnival/` scope from 0.5.0. Migration order: remove 
 
 ## Development
 
-Node.js `^22.19 || >=24`, pnpm 11. Every command runs at the repository root.
+Node.js `^24.22.3 || >=26.13.1`, pnpm 11. Every command runs at the repository root.
 
 ```sh
 pnpm install

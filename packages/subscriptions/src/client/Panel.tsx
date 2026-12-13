@@ -47,7 +47,7 @@ function ProviderPanel({ api, close, provider, selectProvider }: PanelProps & { 
   const [disconnect, setDisconnect] = useState<Account>()
   const mounted = useRef(true)
   const lock = useRef(false)
-  const retryAction = useRef<() => Promise<unknown>>()
+  const retryAction = useRef<(() => Promise<unknown>) | undefined>(undefined)
   const catalogSequence = useRef(0)
   const statusSequence = useRef(0)
   const preferenceWrites = useRef(Promise.resolve())

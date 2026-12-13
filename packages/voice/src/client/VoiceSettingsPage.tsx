@@ -58,7 +58,7 @@ export function VoiceSettingsPage({ t, api }: VoiceSettingsPageProps): ReactElem
   const [note, setNote] = useState<{ readonly text: string; readonly error: boolean }>()
   const [saving, setSaving] = useState(false)
   const [previewing, setPreviewing] = useState(false)
-  const preview = useRef<{ readonly controller: AbortController; readonly player: PcmPlayer }>()
+  const preview = useRef<{ readonly controller: AbortController; readonly player: PcmPlayer }>(undefined)
 
   const stopPreview = (): void => {
     preview.current?.controller.abort()

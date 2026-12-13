@@ -126,7 +126,7 @@ export function HtmlPreview(props: HtmlPreviewProps): ReactNode {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   /** Text the mounted frame's DOM reflects, and the build inputs it was built with. */
-  const shown = useRef<{ text: string; key: string; url: string }>()
+  const shown = useRef<{ text: string; key: string; url: string }>(undefined)
   const busy = useRef(false)
   const [frame, setFrame] = useState<{ readonly url: string | undefined; readonly source: string }>()
   const [revision, setRevision] = useState(0)

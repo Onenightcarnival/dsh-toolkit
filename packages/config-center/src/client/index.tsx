@@ -1,13 +1,13 @@
 /**
- * Browser-half entry for dsh-config-center: registers the dictionaries and
- * main-sidebar MCP / Skills panels and a common-settings tab in Settings → Plugins. Ids are
- * registered once per page: a second mount (standalone package beside the
- * integrated toolkit) adds nothing.
+ * Browser-half entry for dsh-config-center: registers the dictionaries, the
+ * main-sidebar MCP / Skills panels and the Settings sections (common settings,
+ * environment dependencies, local logs). Ids are registered once per
+ * page: a second mount (standalone package beside the integrated toolkit) adds nothing.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { ComponentType } from 'react'
 import { ConfigCenterApi } from './api.ts'
-import { en, setRuntimeTranslate, tt, zh, type Key } from './locales.ts'
+import { en, setRuntimeTranslate, tt, zh } from './locales.ts'
 import { mountMcpPanel, mountMainPanel, type Layout } from './McpPanel.tsx'
 import { SkillsPage, SkillsIcon } from './SkillsPage.tsx'
 import { SettingsTab } from './SettingsTab.tsx'
@@ -15,7 +15,6 @@ import { EnvironmentPage } from './EnvironmentPage.tsx'
 import { LogsPage } from './LogsPage.tsx'
 
 const NS = 'dsh-config-center'
-const SLOT = 'settings.plugins.tab'
 
 /** Services required before the client mounts. */
 export const inject = ['slots', 'locale', 'layout']
@@ -32,10 +31,6 @@ interface Locale {
   bind(ns: string): (key: string, values?: Record<string, string | number>) => string
 }
 
-const TABS: Array<{ id: string; order: number; label: Key; component: ComponentType<{ api: ConfigCenterApi }> }> = [
-  { id: 'dsh-config-center-settings', order: 45, label: 'tab.settings', component: SettingsTab },
-]
-
 export function apply(ctx: ClientContext): void {
   const { slots, locale, layout } = ctx as unknown as { slots: Slots; locale?: Locale; layout: Layout }
   ctx.effect(() => {
@@ -51,6 +46,10 @@ export function apply(ctx: ClientContext): void {
 
   const api = new ConfigCenterApi()
   slots.inject('settings.section', () => {
+    if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-settings')) return () => {}
+    return slots.register({ name: 'settings.section', id: 'dsh-config-center-settings', order: 110, label: () => tt('settings.title'), locale: NS, inject: () => ({ api }) }, SettingsTab)
+  })
+  slots.inject('settings.section', () => {
     if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-logs')) return () => {}
     return slots.register({ name: 'settings.section', id: 'dsh-config-center-logs', order: 130, label: () => tt('logs.title'), locale: NS, inject: () => ({ api }) }, LogsPage)
   })
@@ -60,17 +59,4 @@ export function apply(ctx: ClientContext): void {
   })
   ctx.effect(() => mountMcpPanel(slots, layout, api), 'dsh-config-center: MCP panel')
   ctx.effect(() => mountMainPanel(slots, layout, api, { id: 'dsh-config-center-skills', order: 56, label: () => tt('skills.title'), icon: SkillsIcon, component: SkillsPage }), 'dsh-config-center: skills panel')
-  slots.inject(SLOT, () => {
-    const disposers: Array<() => void> = []
-    try {
-      const taken = new Set(slots.entries(SLOT).map(entry => entry.options.id))
-      for (const tab of TABS) {
-        if (taken.has(tab.id)) continue
-        disposers.push(slots.register({ name: SLOT, id: tab.id, order: tab.order, label: () => tt(tab.label), locale: NS, inject: () => ({ api }) }, tab.component))
-      }
-    } catch (error) {
-      console.warn('[dsh-config-center] mount failed:', error)
-    }
-    return () => { for (const dispose of disposers) dispose() }
-  })
 }

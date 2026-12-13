@@ -206,4 +206,4 @@ pnpm --filter @onenightcarnival/dsh-livechat run typecheck
 pnpm --filter @onenightcarnival/dsh-livechat run test
 ```
 
-Microphone capture and PCM playback come from the source of [`dsh-voice`](../voice/README.md) and are compiled into this package. Requires Node.js 24 and pnpm 11.
+Microphone capture and PCM playback come from the source of [`dsh-voice`](../voice/README.md) and are compiled into this package. Requires Node.js 24.22.3 or newer and pnpm 11.

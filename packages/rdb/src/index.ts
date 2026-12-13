@@ -80,16 +80,12 @@ function applyImpl(ctx: Context, config?: Config): void {
     store,
     engine,
     onSettingsChange: syncTools,
-    rejection: (req) => {
-      const connection = (ctx as unknown as { get(name: string): { requestRejection?: (r: typeof req) => number | undefined } | undefined }).get('connection')
-      return connection?.requestRejection?.(req)
-    },
   })
 
   if (config?.enabled === false) return
 
   ctx.effect(() => {
-    const disposers = routes.map(route => ctx.webServer.register(route))
+    const disposers = routes.map(route => ctx.webServer.register({ ...route, auth: 'required' }))
     return () => { for (const dispose of disposers) dispose() }
   }, 'dsh-rdb: routes')
 

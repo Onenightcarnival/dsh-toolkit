@@ -56,7 +56,9 @@ const discoveryPort = await new Promise((resolve, reject) => {
     probe.close(() => resolve(port))
   })
 })
-const env = { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' }
+// The catalog lists a model only for a provider with a credential; the smoke provider is never called.
+const smokeModel = { provider: 'smoke', model: 'smoke-1' }
+const env = { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1', DSH_SMOKE_API_KEY: 'smoke' }
 // Bridge settings and credentials from the parent shell are not inherited.
 delete env.DSH_EXT_TOKEN
 delete env.DSH_BROWSER_SESSION_WORKSPACE
@@ -101,6 +103,15 @@ async function start(reopen) {
     '    sessionWorkspacePath: ""',
     '    deferSessionCreate: false',
     `    discoveryPort: ${discoveryPort}`,
+    '- id: llm-pi-ai',
+    '  config:',
+    '    providers:',
+    `      ${smokeModel.provider}:`,
+    '        apiKeyEnv: DSH_SMOKE_API_KEY',
+    '        api: openai-completions',
+    '        baseURL: http://127.0.0.1:9/v1',
+    '        models:',
+    `          - id: ${smokeModel.model}`,
     '- insert:',
     '    - id: runtime-smoke-probe',
     `      name: ${JSON.stringify(pathToFileURL(join(root, 'scripts/fixtures/runtime-probe.mjs')).href)}`,
@@ -222,19 +233,21 @@ try {
   assert.equal(created.sessionId, sessionId)
   assert.equal((await observation()).sessionId, sessionId)
   assert.ok((await rpc('session.list', {})).items.some(item => item.sessionId === sessionId))
-  // Model picker: the catalog and a selection of its default route go through
+  // Model picker: the catalog and a selection of a listed model go through
   // the same gateway methods the desktop web UI uses.
   const catalog = await rpc('session.modelCatalog', {})
   assert.equal(typeof catalog.default?.provider, 'string', JSON.stringify(catalog))
   assert.equal(typeof catalog.default?.model, 'string')
   assert.ok(Array.isArray(catalog.groups) && Array.isArray(catalog.routableProviders))
   console.log(`Model catalog: default ${catalog.default.provider}/${catalog.default.model}, ${catalog.groups.length} provider group(s), routable: ${catalog.routableProviders.join(', ') || '(none)'}`)
-  const selected = await rpc('session.selectModel', { sessionId, ...catalog.default })
-  assert.equal(selected.selected?.provider, catalog.default.provider, JSON.stringify(selected))
-  assert.equal(selected.selected?.model, catalog.default.model)
+  assert.ok(catalog.groups.some(group => group.id === smokeModel.provider && group.models.some(model => model.id === smokeModel.model)),
+    `catalog must list the smoke provider model: ${JSON.stringify(catalog.groups)}`)
+  const selected = await rpc('session.selectModel', { sessionId, ...smokeModel })
+  assert.equal(selected.selected?.provider, smokeModel.provider, JSON.stringify(selected))
+  assert.equal(selected.selected?.model, smokeModel.model)
   const projectedSelection = (await rpc('session.history', { sessionId })).projections?.values?.modelSelection
   assert.ok(projectedSelection !== undefined, 'history must carry the modelSelection projection')
-  assert.equal((projectedSelection.next ?? projectedSelection.lastUsed)?.model, catalog.default.model)
+  assert.equal((projectedSelection.next ?? projectedSelection.lastUsed)?.model, smokeModel.model)
   const history = await rpc('session.history', { sessionId })
   assert.ok(Array.isArray(history.events))
   const migrated = await rpc('session.history', { sessionId: legacySessionId })

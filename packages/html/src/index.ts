@@ -49,17 +49,14 @@ function mountOnce<T extends (...args: any[]) => unknown>(packageName: string, f
 
 export const apply = mountOnce('dsh-html', applyImpl)
 
-type Rejection = (req: IncomingMessage) => number | undefined
-
 /**
- * Run one JSON route behind the trust fence and map refusals to their status.
+ * Run one admitted JSON route behind the trust fence and map refusals to their status.
  * @param req - request.
  * @param res - response.
- * @param rejection - browser-session check; a status refuses the request.
  * @param run - produces the success body from the parsed request body.
  */
-async function handle(req: IncomingMessage, res: ServerResponse, rejection: Rejection, run: (body: Record<string, unknown> | null) => Promise<unknown>): Promise<void> {
-  const refused = refusal(req, rejection)
+async function handle(req: IncomingMessage, res: ServerResponse, run: (body: Record<string, unknown> | null) => Promise<unknown>): Promise<void> {
+  const refused = refusal(req)
   if (refused !== undefined) {
     writeJson(res, refused.status, { ok: false, code: 'invalid', error: refused.error } satisfies HtmlFailure)
     return
@@ -75,38 +72,32 @@ async function handle(req: IncomingMessage, res: ServerResponse, rejection: Reje
 const EDIT_STATUS: Readonly<Record<HtmlEditError['code'], number>> = { invalid: 400, conflict: 409, unreadable: 404, unwritable: 500 }
 
 /**
- * Trust fence of the routes: loopback, browser session and method.
+ * Trust fence of the routes after route admission: loopback and method.
  * @param req - request.
- * @param rejection - browser-session check.
  * @returns the refusal status and reason, or undefined to proceed.
  */
-function refusal(req: IncomingMessage, rejection: Rejection): { status: number; error: string } | undefined {
+function refusal(req: IncomingMessage): { status: number; error: string } | undefined {
   if (!isLoopbackRequest(req)) return { status: 403, error: 'forbidden: loopback-only' }
-  let status: number | undefined
-  try { status = rejection(req) } catch { status = undefined }
-  if (status !== undefined) return { status, error: status === 401 ? 'unauthorized: browser session required' : 'forbidden' }
   if (req.method !== 'POST') return { status: 405, error: `method not allowed: ${String(req.method)}` }
   return undefined
 }
 
 function applyImpl(ctx: Context, config?: Config): void {
   if (config?.enabled === false) return
-  const rejection = (req: IncomingMessage): number | undefined => {
-    const connection = (ctx as unknown as { get(name: string): { requestRejection?: (r: IncomingMessage) => number | undefined } | undefined }).get('connection')
-    return connection?.requestRejection?.(req)
-  }
   const journal = new EditJournal()
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: HTML_EDIT_API,
+    auth: 'required',
     handler: (req: IncomingMessage, res: ServerResponse) =>
-      handle(req, res, rejection, async (body): Promise<HtmlEditResponse> => await applyEdit(parseEditRequest(body), journal)),
+      handle(req, res, async (body): Promise<HtmlEditResponse> => await applyEdit(parseEditRequest(body), journal)),
   }), 'dsh-html: edit route')
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
     path: HTML_ASSET_API,
+    auth: 'required',
     handler: (req: IncomingMessage, res: ServerResponse) =>
-      handle(req, res, rejection, async (body): Promise<HtmlAssetResponse> => ({ ok: true, reference: await storeAsset(parseAssetRequest(body)) })),
+      handle(req, res, async (body): Promise<HtmlAssetResponse> => ({ ok: true, reference: await storeAsset(parseAssetRequest(body)) })),
   }), 'dsh-html: asset route')
 
   if (config?.skills === false) return

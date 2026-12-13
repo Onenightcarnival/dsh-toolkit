@@ -25,12 +25,12 @@ test('fixed log sources redact credentials and bound tail reads', async () => {
   assert.deepEqual((await standalone.read()).sources.map(s => s.id), [])
 })
 
-test('log route requires a loopback browser session', async () => {
-  const route = makeRoutes({ rejection: () => 401 }).find(route => route.path.endsWith('/logs'))
+test('log route refuses a request from outside loopback', async () => {
+  const route = makeRoutes({}).find(route => route.path.endsWith('/logs'))
   const response = () => ({ statusCode: 0, writeHead(status) { this.statusCode = status }, end(value) { this.body = value } })
   const res = response()
-  await route.handler({ method: 'GET', url: '/api/dsh-config-center/logs', headers: { host: '127.0.0.1' }, socket: { remoteAddress: '127.0.0.1' } }, res)
-  assert.equal(res.statusCode, 401)
+  await route.handler({ method: 'GET', url: '/api/dsh-config-center/logs', headers: { host: '192.0.2.1' }, socket: { remoteAddress: '192.0.2.1' } }, res)
+  assert.equal(res.statusCode, 403)
 })
 
 test('UTF-8 snapshots retain complete characters across live file and tail boundaries', async () => {

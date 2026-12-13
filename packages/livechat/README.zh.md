@@ -206,4 +206,4 @@ pnpm --filter @onenightcarnival/dsh-livechat run typecheck
 pnpm --filter @onenightcarnival/dsh-livechat run test
 ```
 
-麦克风采集与 PCM 播放取自 [`dsh-voice`](../voice/README.zh.md) 的源码，构建时编入本包。需要 Node.js 24 与 pnpm 11。
+麦克风采集与 PCM 播放取自 [`dsh-voice`](../voice/README.zh.md) 的源码，构建时编入本包。需要 Node.js 24.22.3 或更高版本与 pnpm 11。

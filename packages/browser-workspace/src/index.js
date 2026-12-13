@@ -4,7 +4,7 @@ import { prepareImageProjection } from '../../browser-bridge/src/tool-images.ts'
 import { createRuntime } from './runtime.js'
 
 export const name = 'browser-workspace'
-export const inject = ['webServer', 'connection', 'tools']
+export const inject = ['webServer', 'tools']
 const actions = [
   [
     'read',
@@ -41,13 +41,10 @@ export function apply(ctx, config) {
     heartbeat.unref()
     const unregister = ctx.webServer.registerUpgrade({
       path: '/api/browser-workspace/stream',
+      auth: 'required',
       handler(req, socket, head) {
         try {
-          if (
-            ctx.connection.requestRejection(req) ||
-            !req.headers.origin ||
-            new URL(req.headers.origin).host !== req.headers.host
-          ) {
+          if (!req.headers.origin || new URL(req.headers.origin).host !== req.headers.host) {
             socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
             return
           }
@@ -78,11 +75,10 @@ export function apply(ctx, config) {
     ctx.webServer.register({
       kind: 'exact',
       path: '/api/browser-workspace',
+      auth: 'required',
       async handler(req, res) {
         res.setHeader('cache-control', 'no-store')
         res.setHeader('content-type', 'application/json')
-        const denied = ctx.connection.requestRejection(req)
-        if (denied) return res.writeHead(denied).end('{}')
         if (req.method !== 'POST' || req.headers['x-dsh-workspace'] !== '1') return res.writeHead(403).end('{}')
         try {
           let raw = ''

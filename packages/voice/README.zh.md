@@ -109,4 +109,4 @@ pnpm --filter @onenightcarnival/dsh-voice run typecheck
 pnpm --filter @onenightcarnival/dsh-voice run test
 ```
 
-需要 Node.js 24 与 pnpm 11。
+需要 Node.js 24.22.3 或更高版本与 pnpm 11。

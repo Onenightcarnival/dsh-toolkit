@@ -50,5 +50,5 @@ const cacheName = '@deepseek-ai/dsh-session-projection-cache'
 assert.equal(require.resolve(`${cacheName}/package.json`), providers.get(cacheName), 'root and host must resolve the same cache')
 const entry = createRequire(providers.get(cacheName)).resolve(cacheName)
 const { default: Cache } = await import(pathToFileURL(entry).href)
-assert.equal(typeof Cache.prototype.hydratePrepared, 'function', `${entry}: hydratePrepared missing`)
+assert.equal(typeof Cache.prototype.checkpointRowsFor, 'function', `${entry}: checkpointRowsFor missing`)
 console.log('DSH runtime dependency checks passed')

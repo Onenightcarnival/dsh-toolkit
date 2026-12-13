@@ -13,7 +13,7 @@
 | [`@onenightcarnival/dsh-bridge-browser`](packages/browser-bridge/README.zh.md) | 浏览器桥：`browser_*` 工具经 Chrome / Firefox 扩展操作用户的标签页 | 设置 → 通用设置 → 浏览器桥地址 |
 | [`@onenightcarnival/dsh-browser-workspace`](packages/browser-workspace/README.zh.md) | 按会话启动 Chromium 浏览上下文，支持网页标注和 Agent 操作 | 右侧栏「浏览器工作区」 |
 | [`@onenightcarnival/dsh-subscriptions`](packages/subscriptions/README.zh.md) | 通过 Sign in with ChatGPT 使用 ChatGPT 订阅模型 | 侧边栏「AI 订阅」 |
-| [`@onenightcarnival/dsh-config-center`](packages/config-center/README.zh.md) | MCP 与技能管理、专属 uv / Python 环境、内置插件常用设置 | 主侧栏 → MCP / 技能；设置 → 环境依赖 / 内置插件 → 常用设置 |
+| [`@onenightcarnival/dsh-config-center`](packages/config-center/README.zh.md) | MCP 与技能管理、专属 uv / Python 环境、内置插件常用设置 | 主侧栏 → MCP / 技能；设置 → 常用设置 / 环境依赖 / 本机日志 |
 | [`@onenightcarnival/dsh-memory`](packages/memory/README.zh.md) | 分层履历、项目经验、人工修正与版本历史，`memory_*` 工具 | 左侧栏「记忆」 |
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.zh.md) | 本机 API 网关：以 OpenAI Chat Completions / Responses 与 Anthropic Messages 协议提供已配置模型，API key 与用量统计 | 侧栏「API 网关」 |
 | [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
@@ -26,7 +26,8 @@
 
 | Toolkit 版本 | dsh 运行时 |
 |---|---|
-| 0.9.8+ | `0.2.2-rc.5`（本仓库锁定版本） |
+| 0.10.0+ | `0.3.0-rc.1`（本仓库锁定版本） |
+| 0.9.8 – 0.9.15 | `0.2.2-rc.5` |
 | 0.9.7 | `0.2.2-rc.4` |
 | 0.9.6 | `0.2.2-rc.3` |
 | 0.9.2 – 0.9.5 | `0.2.2-rc.2` |
@@ -95,7 +96,7 @@ dsh web
 
 ## 开发
 
-Node.js `^22.19 || >=24`，pnpm 11。全部命令在仓库根目录执行。
+Node.js `^24.22.3 || >=26.13.1`，pnpm 11。全部命令在仓库根目录执行。
 
 ```sh
 pnpm install

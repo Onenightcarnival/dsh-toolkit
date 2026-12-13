@@ -105,7 +105,6 @@ class RouteError extends Error {
 }
 
 interface Services {
-  get(name: 'connection'): { requestRejection?: (req: IncomingMessage) => number | undefined } | undefined
   get(name: 'credentials'): {
     resolve(ref: string): Promise<{ value: string } | undefined>
     set(ref: string, value: string): Promise<void>
@@ -242,12 +241,9 @@ function applyImpl(ctx: Context, config?: Config): void {
     return undefined
   }
 
-  /** Trust fence: loopback, browser session and method. */
+  /** Trust fence after route admission: loopback and method. */
   const guard = (req: IncomingMessage, ...methods: Array<'GET' | 'POST' | 'PUT' | 'DELETE'>): void => {
     if (!isLoopbackRequest(req)) throw new RouteError(403, 'invalid', 'forbidden: loopback-only')
-    let status: number | undefined
-    try { status = services.get('connection')?.requestRejection?.(req) } catch { status = 403 }
-    if (status !== undefined) throw new RouteError(status, 'invalid', status === 401 ? 'unauthorized: browser session required' : 'forbidden')
     if (!methods.includes(req.method as 'GET')) throw new RouteError(405, 'invalid', `method not allowed: ${String(req.method)}`)
   }
 
@@ -255,6 +251,7 @@ function applyImpl(ctx: Context, config?: Config): void {
     ctx.effect(() => ctx.webServer.register({
       kind: 'exact',
       path,
+      auth: 'required',
       handler: async (req: IncomingMessage, res: ServerResponse) => {
         try {
           writeJson(res, 200, await run(req))
@@ -317,6 +314,7 @@ function applyImpl(ctx: Context, config?: Config): void {
     const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 })
     const unregister = ctx.webServer.registerUpgrade({
       path: LIVE_QWEN_SOCKET_API,
+      auth: 'required',
       handler: (req, socket, head) => {
         try {
           guard(req, 'GET')
