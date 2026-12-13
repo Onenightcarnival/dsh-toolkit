@@ -73,7 +73,7 @@
       }
     },
     {
-      "id": "browserWorkspace",
+      "id": "browser-workspace",
       "kind": "module",
       "name": "@onenightcarnival/dsh-browser-workspace",
       "asset": "onenightcarnival-dsh-browser-workspace",
