@@ -62,18 +62,24 @@ export class Applier {
     return path
   }
 
-  async applyPlugin(id: string, files: Files, commit: string): Promise<ApplyResult> {
+  /**
+   * @param name - package name the version must install as.
+   * @param replace - remove the installed package first. The host keeps serving the client half of an installed
+   * package until its entry is composed anew, so a version change that involves a client half replaces in two steps.
+   */
+  async applyPlugin(id: string, files: Files, commit: string, name = packageName(id), replace = false): Promise<ApplyResult> {
     if (!this.host) return { ok: false, detail: 'plugin management is unavailable in this host' }
     const version = readManifest(files)?.version
     if (typeof version !== 'string') return { ok: false, detail: 'package.json has no version' }
     try {
-      return await this.host.install(`file:${this.artifact(id, version, commit, files)}`, { name: packageName(id), version })
+      if (replace) await this.host.remove(name).catch(() => undefined)
+      return await this.host.install(`file:${this.artifact(id, version, commit, files)}`, { name, version })
     } catch (error) {
       return { ok: false, detail: String(error) }
     }
   }
 
-  async removePlugin(id: string): Promise<void> {
-    await this.host?.remove(packageName(id)).catch(() => undefined)
+  async removePlugin(id: string, name = packageName(id)): Promise<void> {
+    await this.host?.remove(name).catch(() => undefined)
   }
 }

@@ -70,6 +70,8 @@ export interface ManagedObject {
   /** Version in use; null before the first change takes effect. */
   effective: number | null
   paused: boolean
+  /** Package name of a plugin that keeps the name it was installed under; absent, the name follows from the id. */
+  package?: string
   /** Set once the user took the object out of management: `released` left its content in use, `deleted` removed it. */
   removed?: 'released' | 'deleted'
 }
@@ -86,6 +88,8 @@ export interface Config {
   review: ReviewConfig
   /** Record which sessions used managed objects; the scheduled review reads the record. */
   signals: boolean
+  /** Take pages the kernel creates from its personalized page cards under management once they are installed. */
+  pages: boolean
   /** Language of the names this plugin writes into the host, such as the title of the review task; the client reports the interface language. */
   language: 'zh' | 'en'
 }
@@ -107,6 +111,7 @@ export const DEFAULT_CONFIG: Config = {
   scheduledChanges: 'gate',
   review: { enabled: true, weekday: 1, time: '09:00' },
   signals: true,
+  pages: true,
   language: 'en',
 }
 
@@ -116,6 +121,8 @@ export type Files = Map<string, { content: Uint8Array; executable: boolean }>
 /** npm scope of plugins created through the evolve plugin. */
 export const PLUGIN_SCOPE = '@dsh-evolve'
 export const packageName = (id: string) => `${PLUGIN_SCOPE}/${id}`
+/** Scope of the pages the kernel creates from its personalized page cards. */
+export const PAGE_PREFIX = '@dsh-local/view-'
 
 /** Description line of the skill template; a skill still carrying it is not accepted. */
 export const SKILL_TEMPLATE_DESCRIPTION = 'One sentence: what this skill does and when to use it.'

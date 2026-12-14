@@ -38,7 +38,7 @@ test('the store polls while subscribed, follows watched sessions and reports fai
     state: async () => {
       calls.push('state')
       if (fail) throw new Error('offline')
-      return { objects: [], pending: [record], config: DEFAULT_CONFIG, review: { available: true, scheduled: false, runs: [] }, adoptable: [] }
+      return { objects: [], pending: [record], config: DEFAULT_CONFIG, review: { available: true, scheduled: false, runs: [] }, adoptable: [], hook: { attached: true } }
     },
     session: async (id) => { calls.push(`session:${id}`); return { records: [record] } },
   }, { set: (run) => { tick = run; return 1 }, clear: () => { tick = undefined }, visible: () => true })

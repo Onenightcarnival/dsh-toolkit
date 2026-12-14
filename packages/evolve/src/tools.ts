@@ -110,7 +110,7 @@ export function evolveTools(source: Evolve | Promise<Evolve>, options: ToolOptio
 
   return [defineTool({
     name: 'evolve_list',
-    description: 'List managed skills and plugins with their effective version, number of versions, pending changes, pause state and signals: uses, turns the user stopped, strong signals, and whether the object needs improvement. A plugin the host does not load carries `host` with the reason; `incompatible` means its engines.dsh no longer admits the running kernel.',
+    description: 'List managed skills and plugins with their effective version, number of versions, pending changes, package name, pause state and signals: uses, turns the user stopped, strong signals, and whether the object needs improvement. A plugin the host does not load carries `host` with the reason; `incompatible` means its engines.dsh no longer admits the running kernel.',
     parameters: {},
     output,
     execute: () => run(async (evolve) => {
@@ -222,6 +222,7 @@ export const GUIDANCE = [
   'Bump the plugin\'s package.json version on every source change. Never edit the live copies of managed objects directly, and never install a managed plugin through other tools.',
   'Change only what the evidence supports, one concern per change. A wish about the current answer alone, such as a shorter reply this time, is not a reason to change a managed object; change it when the object was wrong or the user says the correction holds from now on.',
   'An object evolve_list marks as needing improvement has gathered strong signals: read evolve_signals and its history before deciding what to change.',
+  'A managed plugin whose id starts with view- is a page the user created from a personalized page card. When the user asks to change such a page, change it like any managed plugin: keep its package name, bump its version, and submit. Do not create a second page for the same purpose.',
   'Do not create a new managed object without the user asking for it or accepting a proposal.',
   'To propose a new managed object, or a change too large or uncertain to make on your own, load the skill evolve-proposals when it is listed.',
 ].join(' ')

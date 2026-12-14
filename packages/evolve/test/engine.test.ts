@@ -295,6 +295,67 @@ test('the user releases or deletes an object; a later submission brings it back 
   assert.deepEqual(evolve.list(), [])
 })
 
+test('a package the host installed is taken under management under its own name and changed like any plugin', async (t) => {
+  const { evolve, host } = await fixture(t)
+  const name = '@dsh-local/view-abc'
+  const page = (version: string, body = 'export function apply() {}\n'): Files => new Map([
+    ['package.json', utf8(JSON.stringify({ name, version, type: 'module', engines: { dsh: '^0.3.0-rc.1' }, dsh: { bundle: { patch: './cordis.patch.yml' } } }))],
+    ['cordis.patch.yml', utf8(`- insert:\n    - id: '${name}:page'\n      name: '${name}'\n`)],
+    ['index.js', utf8(body)],
+  ])
+  const adopt = (files: Files, revive = true) => evolve.adoptInstalled({ id: 'view-abc', package: name, title: '计数器', files, reason: 'Created from a card.', revive })
+
+  const first = await adopt(page('1.0.0'))
+  assert.deepEqual([first?.status, first?.version, first?.source, first?.actor, first?.packageVersion], ['effective', 1, 'host', 'user', '1.0.0'])
+  // Nothing is installed again, and the same content is not recorded twice.
+  assert.equal(host.installs.length, 0)
+  assert.equal(await adopt(page('1.0.0')), undefined)
+  assert.deepEqual(evolve.list().map(object => [object.id, object.title, object.package, object.effective]), [['view-abc', '计数器', name, 1]])
+  // A package under another name is not taken.
+  assert.equal(await evolve.adoptInstalled({ id: 'view-other', package: '@dsh-local/view-other', title: '', files: page('1.0.0'), reason: 'x', revive: true }), undefined)
+
+  // A change keeps the package name, needs a higher version, and installs under that name.
+  evolve.setConfig({ gate: { plugin: { approval: false } } })
+  const renamed = new Map(page('1.0.1'))
+  renamed.set('package.json', utf8(JSON.stringify({ name: '@dsh-evolve/view-abc', version: '1.0.1', engines: { dsh: '*' }, dsh: { bundle: { patch: './cordis.patch.yml' } } })))
+  const wrong = await evolve.submit({ kind: 'plugin', id: 'view-abc', files: renamed, reason: 'Rename.', actor: 'agent', source: 'ui' })
+  assert.deepEqual([wrong.status, wrong.gate[0]?.detail], ['rejected', `package name must be "${name}"`])
+  const changed = await evolve.submit({ kind: 'plugin', id: 'view-abc', files: page('1.0.1', 'export function apply() { /* plus one */ }\n'), reason: 'Rename the button.', actor: 'agent', source: 'ui' })
+  assert.deepEqual([changed.status, changed.version], ['effective', 2])
+  assert.deepEqual(host.installs.map(install => install.expected), [{ name, version: '1.0.1' }])
+
+  // A version with a client half replaces the installed package in two steps, and so does leaving such a version.
+  const withClient = (version: string): Files => {
+    const files = new Map(page(version))
+    files.set('package.json', utf8(JSON.stringify({ name, version, engines: { dsh: '*' }, dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } } })))
+    return files
+  }
+  assert.deepEqual(host.removed, [])
+  await evolve.submit({ kind: 'plugin', id: 'view-abc', files: withClient('1.0.2'), reason: 'Add the page.', actor: 'agent', source: 'ui' })
+  await evolve.submit({ kind: 'plugin', id: 'view-abc', files: page('1.0.3'), reason: 'Drop the page.', actor: 'agent', source: 'ui' })
+  assert.deepEqual(host.removed, [name, name])
+  host.removed.length = 0
+  await evolve.rollback({ kind: 'plugin', id: 'view-abc', version: 2, actor: 'user', source: 'ui' })
+  assert.equal(host.removed.length, 0)
+  const restored = await adopt(page('1.0.0'))
+  assert.deepEqual([restored?.version, restored?.base], [5, 2])
+
+  // Uninstalled by another path: the object leaves management; found installed again, it returns.
+  assert.equal(await evolve.uninstalled('@dsh-local/view-unknown'), false)
+  assert.equal(await evolve.uninstalled(name), true)
+  assert.deepEqual(evolve.list(), [])
+  assert.deepEqual(host.removed, [])
+  const back = await adopt(page('1.0.0'), false)
+  assert.deepEqual([back?.version, evolve.list()[0]?.package], [6, name])
+  // Released by the user: the package stays installed, a scan leaves it alone, a new installation takes it back.
+  await evolve.remove('plugin', 'view-abc', 'release')
+  assert.equal(await adopt(page('1.0.0'), false), undefined)
+  assert.equal((await adopt(page('1.0.0')))?.version, 7)
+  // Deleting it here uninstalls the package under its own name.
+  await evolve.remove('plugin', 'view-abc', 'delete')
+  assert.deepEqual(host.removed, [name])
+})
+
 test('install scripts and scheduled-review policy force approval even when the gate switch is off', async (t) => {
   const { evolve, submit } = await fixture(t)
   evolve.setConfig({ gate: { plugin: { approval: false } } })
@@ -351,9 +412,9 @@ test('configuration merges partial input, ignores wrong types and persists', asy
   assert.deepEqual(evolve.config.gate.skill, { cases: false, approval: true })
   assert.equal(evolve.config.gate.plugin.approval, true)
   assert.equal(evolve.config.scheduledChanges, 'gate')
-  assert.deepEqual([evolve.config.review, evolve.config.signals], [{ enabled: true, weekday: 1, time: '09:00' }, true])
-  evolve.setConfig({ review: { enabled: false, weekday: 5, time: '18:30' }, signals: false })
-  assert.deepEqual([evolve.config.review, evolve.config.signals], [{ enabled: false, weekday: 5, time: '18:30' }, false])
+  assert.deepEqual([evolve.config.review, evolve.config.signals, evolve.config.pages], [{ enabled: true, weekday: 1, time: '09:00' }, true, true])
+  evolve.setConfig({ review: { enabled: false, weekday: 5, time: '18:30' }, signals: false, pages: false })
+  assert.deepEqual([evolve.config.review, evolve.config.signals, evolve.config.pages], [{ enabled: false, weekday: 5, time: '18:30' }, false, false])
   assert.deepEqual((await open()).config, evolve.config)
 })
 

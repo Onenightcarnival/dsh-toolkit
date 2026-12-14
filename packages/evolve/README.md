@@ -9,7 +9,7 @@
 | Kind | Content | Taking effect |
 |---|---|---|
 | `skill` | `SKILL.md` and its resources | Written to the skill directory; effective at once |
-| `plugin` | One npm package named `@dsh-evolve/<id>` | Installed over the effective version when the submitting turn ends; the host does not restart |
+| `plugin` | One npm package. A package created through this plugin is named `@dsh-evolve/<id>`; a page created by the kernel's personalized page card keeps its name `@dsh-local/view-<uuid>`, with `view-<uuid>` as its `id` | Installed in place of the effective version when the submitting turn ends; the host does not restart |
 
 An `id` consists of lowercase letters, digits and hyphens; a skill's `id` equals the skill name.
 
@@ -53,6 +53,7 @@ Checks run in order; a change takes effect after all of them pass.
 | `rolled-back` | Was effective until the user rolled back |
 
 - When a plugin installation fails or its entry does not activate, the previous effective version is installed again; a failed first version is removed.
+- When the version before or after a change carries a client half (`dsh.client`), the installed package is removed before the new version is installed: the kernel keeps serving the old client file until the entry is composed anew.
 - After a process restart or a reload of this plugin, changes left in `scheduled` take effect once plugin management is available.
 - When this plugin reloads, the new instance reads the data after the transitions in progress finish.
 
@@ -118,12 +119,28 @@ Only the user can do these; the Agent has no tool for them.
 
 | Action | Skill | Plugin |
 |---|---|---|
-| Manage | A skill of the user skill directory `$DSH_HOME/skills` whose name matches its place: its content becomes version 1 and the original is removed | Not offered |
+| Manage | A skill of the user skill directory `$DSH_HOME/skills` whose name matches its place: its content becomes version 1 and the original is removed | Pages created by the kernel's personalized page card are taken automatically; see the next section |
 | Stop managing | The effective content is written back to `$DSH_HOME/skills/<id>` and changes are no longer recorded; refused when that directory exists | Stays installed; changes are no longer recorded |
 | Delete | Removed from the skill directory and no longer available | Uninstalled |
 
 - Releasing or deleting rejects the object's pending changes; earlier versions stay in the version store.
 - A later change submitted under the same `id` takes the object back under management and continues its version numbers.
+
+## Kernel installations and personalized pages
+
+The kernel's plugin manager offers no extension point. On mounting, this plugin wraps its installation and removal methods, and puts the originals back when it unmounts.
+
+| Item | Behaviour |
+|---|---|
+| Effect on calls | Every call goes to the kernel unchanged, with the same arguments and result; nothing is refused, delayed or altered |
+| Observed installations | With `pages` on, after a successful installation a page named `@dsh-local/view-<uuid>` becomes a managed plugin under that name: the installed content is recorded as a version in effect without being installed again; other packages are left alone |
+| Observed removals | A managed plugin removed by another path is recorded as deleted |
+| At start | Installed pages that are not managed yet are taken under management; a page the user released or deleted on the Evolve page is not taken again until it is reinstalled |
+| Self-check | Without those two methods nothing is wrapped, the Evolve page shows a notice, and personalized pages are not taken automatically |
+| Later changes | The Agent changes the page like any managed plugin: it keeps the package name, raises the version and submits through the gate; the user can roll back |
+
+- Creating a page stays with the kernel's card and needs the user's click on "Create"; this plugin's gate applies to the changes that follow.
+- "Undo" and "Restore" on the kernel's card keep working; their results are recorded as a removal or as a new version.
 
 ## Manual edits
 
@@ -163,7 +180,7 @@ With `signals` on, signals are recorded on this device in `signals.jsonl`; each 
 | Evolve page in the right sidebar | Pending changes (gate results, differences, approve and apply / return for changes / reject), managed objects with their "Needs improvement", "Worse than before", "Needs adapting" and "Not loaded" marks, an object's signals and history, "Roll back to this version", pause, noting a problem, stop managing, delete, skills that can be managed, review runs and "Review now" |
 | Change notice below an answer | Changes the turn submitted and their status; "View change" opens the record, "Undo" rolls back to the version before the change |
 | Proposal card below an answer | The object to create or improve, the description and the basis; "Create" or "Improve", "Not now" |
-| Evolve section in Settings | Gate switches for skills and plugins (including the cases check for skills), the scheduled review with its weekday and time, handling of changes from scheduled reviews, the usage record switch |
+| Evolve section in Settings | Gate switches for skills and plugins (including the cases check for skills), the scheduled review with its weekday and time, handling of changes from scheduled reviews, the switch for managing personalized pages, the usage record switch |
 
 - "Return for changes" writes the note into the record; the Agent reads it with `evolve_history`.
 - "Undo" is offered only while the change is the effective version and an earlier version exists.
@@ -210,12 +227,13 @@ Configuration changed through the interface and the API is kept in `config.json`
 | `review.weekday` | `1` | Weekday, 1 for Monday to 7 for Sunday |
 | `review.time` | `09:00` | Local time |
 | `signals` | `true` | Record signals |
+| `pages` | `true` | Manage pages the kernel creates once they are installed; when off no more pages are taken, managed pages stay, and turning it on again takes the installed ones |
 | `language` | `en` | Language of the names written into the kernel, `zh` or `en`; reported by the interface |
 
 ## Scope
 
-- Provides the version store, the gate (including the cases check for skills), taking effect and rollback, Agent tools, proposal cards, scheduled review, signals and the improvement mark, adopting, releasing and deleting, the local API and the interface.
-- Plugins created by the kernel's personalized pages cannot be taken under management.
+- Provides the version store, the gate (including the cases check for skills), taking effect and rollback, Agent tools, proposal cards, scheduled review, signals and the improvement mark, adopting, releasing and deleting, the observation of the kernel's installations with the management of personalized pages, the local API and the interface.
+- The command line `dsh plugin add` runs in another process; a page it installs is taken under management at the next start.
 - The "answer marked bad" signal depends on the kernel's message feedback event.
 - Ships in the `@onenightcarnival/dsh-toolkit` bundle under the module key `evolve`; also installable as a standalone plugin.
 

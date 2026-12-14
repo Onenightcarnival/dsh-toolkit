@@ -36,10 +36,10 @@ function skillFormat(id: string, files: Files): CheckResult {
   return { check: 'format', outcome: 'passed' }
 }
 
-function pluginFormat(id: string, files: Files, effectiveVersion: string | undefined): CheckResult {
+function pluginFormat(name: string, files: Files, effectiveVersion: string | undefined): CheckResult {
   const manifest = readManifest(files)
   if (!manifest) return failed('package.json is missing or not a JSON object')
-  if (manifest.name !== packageName(id)) return failed(`package name must be "${packageName(id)}"`)
+  if (manifest.name !== name) return failed(`package name must be "${name}"`)
   if (!isSemver(manifest.version)) return failed('package version is not a semantic version')
   if (effectiveVersion !== undefined && compareSemver(manifest.version, effectiveVersion) <= 0) {
     return failed(`package version must be greater than ${effectiveVersion}`)
@@ -51,13 +51,19 @@ function pluginFormat(id: string, files: Files, effectiveVersion: string | undef
   return { check: 'format', outcome: 'passed' }
 }
 
+/** Whether a plugin's content carries a client half, which the host serves to the browser. */
+export function hasClientHalf(files: Files): boolean {
+  return record(readManifest(files)?.dsh)?.client !== undefined
+}
+
 /**
  * Structural check of a submitted content.
  * @param effectiveVersion - package version of the effective plugin version, when one exists.
+ * @param name - package name a plugin must carry; defaults to the name that follows from the id.
  */
-export function formatCheck(kind: Kind, id: string, files: Files, effectiveVersion?: string): CheckResult {
+export function formatCheck(kind: Kind, id: string, files: Files, effectiveVersion?: string, name = packageName(id)): CheckResult {
   if (!ID_PATTERN.test(id)) return failed('id must be lowercase letters, digits and hyphens')
-  return kind === 'skill' ? skillFormat(id, files) : pluginFormat(id, files, effectiveVersion)
+  return kind === 'skill' ? skillFormat(id, files) : pluginFormat(name, files, effectiveVersion)
 }
 
 /** Whether the package declares its own install-time scripts. */

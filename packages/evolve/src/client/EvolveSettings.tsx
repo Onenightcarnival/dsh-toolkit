@@ -1,4 +1,4 @@
-/** Settings section of Evolve: the gate of each object kind, the scheduled review and the usage record. */
+/** Settings section of Evolve: the gate of each object kind, the scheduled review, personalized pages and the usage record. */
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
 import type { Config } from '../model.ts'
@@ -116,6 +116,14 @@ export function EvolveSettings({ t, api }: EvolveSettingsProps): ReactElement {
           </label>
         ))}
       </fieldset>
+      <h4>{t('settings.pages')}</h4>
+      <fieldset disabled={saving} data-kind="pages">
+        <label>
+          <input type="checkbox" checked={config.pages} data-check="pages" onChange={(event) => { save({ pages: event.target.checked }) }} />
+          <span>{t('settings.pages.enabled')}</span>
+        </label>
+      </fieldset>
+      <p className="dsh-evolve-muted">{t('settings.pages.hint')}</p>
       <h4>{t('settings.signals')}</h4>
       <fieldset disabled={saving} data-kind="signals">
         <label>

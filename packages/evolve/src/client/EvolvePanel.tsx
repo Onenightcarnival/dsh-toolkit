@@ -68,6 +68,7 @@ function ObjectHistory({ object, focus, t, api, store, back }: {
         {object.packageVersion === undefined ? '' : ` · ${object.packageVersion}`}
         {object.paused ? ` · ${t('object.paused')}` : ''}
       </p>
+      {object.package !== undefined && !object.package.startsWith('@dsh-evolve/') && <p className="dsh-evolve-meta">{t('object.package', { name: object.package })}</p>}
       {object.health !== undefined && object.health.state !== 'ok' && (
         <p className="dsh-evolve-hint" data-health={object.health.state}>
           {`${t(`health.${object.health.state}`)} · ${t(`health.${object.health.state}.hint`)}`}
@@ -241,6 +242,7 @@ export function EvolvePanel({ t, api, store }: EvolvePanelProps): ReactElement {
     <div className="dsh-evolve">
       {!state.loaded && <p className="dsh-evolve-muted">{t('loading')}</p>}
       {state.error !== undefined && <p className="dsh-evolve-error">{t('load.failed', { detail: state.error })}</p>}
+      {state.hook?.attached === false && <p className="dsh-evolve-hint" data-evolve-hook>{t('hook.detached', { reason: state.hook.reason ?? '' })}</p>}
       {state.pending.length > 0 && (
         <section>
           <h3>{`${t('section.pending')} · ${String(state.pending.length)}`}</h3>

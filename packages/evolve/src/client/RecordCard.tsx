@@ -73,7 +73,7 @@ export function RecordCard({ record, title, open = false, effective, t, api, sto
       <p className="dsh-evolve-meta">
         {versionText(record, t)}
         {record.packageVersion === undefined ? '' : ` · ${record.packageVersion}`}
-        {` · ${t(`actor.${record.actor}`)} · ${recordTime(record.time)}`}
+        {` · ${t(record.source === 'host' ? 'actor.host' : `actor.${record.actor}`)} · ${recordTime(record.time)}`}
       </p>
       {record.reason !== '' && <p className="dsh-evolve-reason">{record.reason}</p>}
       {record.gate.length > 0 && (

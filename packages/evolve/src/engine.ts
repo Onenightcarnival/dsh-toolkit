@@ -10,9 +10,9 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Applier, type ApplyResult, type PluginHost } from './apply.ts'
-import { formatCheck, needsApproval, packageCheck, readManifest } from './gate.ts'
+import { formatCheck, hasClientHalf, needsApproval, packageCheck, readManifest } from './gate.ts'
 import {
-  DEFAULT_CONFIG, ID_PATTERN, KINDS, fail,
+  DEFAULT_CONFIG, ID_PATTERN, KINDS, fail, packageName,
   type Actor, type ChangeRecord, type CheckResult, type Config, type Files, type Kind, type ManagedObject, type ObjectVersion,
 } from './model.ts'
 import { readDirectory, writeDirectory } from './pack.ts'
@@ -53,6 +53,8 @@ export interface ObjectSummary {
   title: string
   effective: number | null
   packageVersion?: string
+  /** Package name of a plugin: the one it keeps, or the one that follows from its id. */
+  package?: string
   /** Version the effective one was written against. */
   previous: number | null
   versions: number
@@ -68,7 +70,7 @@ export interface FileDiff {
   after?: string
 }
 
-type Line = { record: ChangeRecord } | { object: Pick<ManagedObject, 'kind' | 'id' | 'title' | 'effective' | 'paused' | 'removed'> }
+type Line = { record: ChangeRecord } | { object: Pick<ManagedObject, 'kind' | 'id' | 'title' | 'effective' | 'paused' | 'removed' | 'package'> }
 
 const key = (kind: Kind, id: string) => `${kind}/${id}`
 const TEXT_LIMIT = 64 * 1024
@@ -100,6 +102,7 @@ function deepMerge(base: Config, patch: unknown): Config {
       time: typeof review.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(review.time) ? review.time : base.review.time,
     },
     signals: flag(input.signals, base.signals),
+    pages: flag(input.pages, base.pages),
     language: input.language === 'zh' || input.language === 'en' ? input.language : base.language,
   }
 }
@@ -193,6 +196,7 @@ export class Evolve {
     this.append({ object: {
       kind: object.kind, id: object.id, title: object.title, effective: object.effective, paused: object.paused,
       ...(object.removed ? { removed: object.removed } : {}),
+      ...(object.package ? { package: object.package } : {}),
     } })
   }
 
@@ -211,6 +215,11 @@ export class Evolve {
   private object(kind: Kind, id: string): ManagedObject {
     const object = this.objects.get(key(kind, id))
     return object && !object.removed ? object : fail('missing', key(kind, id))
+  }
+
+  /** Package name a plugin installs as. */
+  private packageOf(object: Pick<ManagedObject, 'id' | 'package'>): string {
+    return object.package ?? packageName(object.id)
   }
 
   private effectiveVersion(object: ManagedObject): ObjectVersion | undefined {
@@ -235,6 +244,7 @@ export class Evolve {
       title: object.title,
       effective: object.effective,
       packageVersion: this.effectiveVersion(object)?.packageVersion,
+      ...(object.kind === 'plugin' ? { package: this.packageOf(object) } : {}),
       previous: this.records.get(this.effectiveVersion(object)?.record ?? '')?.base ?? null,
       versions: object.versions.length,
       pending: [...this.records.values()].filter(r => r.kind === object.kind && r.object === object.id && r.status === 'pending').length,
@@ -319,7 +329,7 @@ export class Evolve {
   }
 
   private async runChecks(record: ChangeRecord, files: Files, base: ObjectVersion | undefined): Promise<CheckResult[]> {
-    const format = formatCheck(record.kind, record.object, files, base?.packageVersion)
+    const format = formatCheck(record.kind, record.object, files, base?.packageVersion, this.packageOf(this.object(record.kind, record.object)))
     const results: CheckResult[] = [format]
     if (format.outcome === 'failed') return results
     if (record.kind === 'plugin' && this.settings.gate.plugin.packageCheck) {
@@ -351,9 +361,12 @@ export class Evolve {
     return this.takeEffect(record.id)
   }
 
-  private async apply(kind: Kind, id: string, commit: string): Promise<ApplyResult> {
+  /** @param installed - commit of the plugin version installed now, when one is. */
+  private async apply(kind: Kind, id: string, commit: string, installed?: string): Promise<ApplyResult> {
     const files = await this.repo.read(commit)
-    return kind === 'skill' ? this.applier.applySkill(id, files) : this.applier.applyPlugin(id, files, commit)
+    if (kind === 'skill') return this.applier.applySkill(id, files)
+    const replace = installed !== undefined && (hasClientHalf(files) || hasClientHalf(await this.repo.read(installed)))
+    return this.applier.applyPlugin(id, files, commit, this.packageOf(this.object(kind, id)), replace)
   }
 
   /** Apply a record's content; on failure put the previous effective version back. */
@@ -361,11 +374,11 @@ export class Evolve {
     const record = this.record(recordId)
     const object = this.object(record.kind, record.object)
     const previous = this.effectiveVersion(object)
-    const result = await this.apply(record.kind, record.object, record.commit)
+    const result = await this.apply(record.kind, record.object, record.commit, previous?.commit)
     if (!result.ok) {
       if (record.kind === 'plugin') {
-        if (previous) await this.apply('plugin', object.id, previous.commit)
-        else await this.applier.removePlugin(object.id)
+        if (previous) await this.apply('plugin', object.id, previous.commit, record.commit)
+        else await this.applier.removePlugin(object.id, this.packageOf(object))
       }
       return this.saveRecord({ ...record, status: 'failed', error: result.detail ?? 'apply failed' })
     }
@@ -398,7 +411,7 @@ export class Evolve {
       const gate = record.gate.map((check): CheckResult => check.check === 'approval' ? { check: 'approval', outcome: 'passed' } : check)
       if (record.type === 'change' && record.kind === 'plugin') {
         const current = this.effectiveVersion(this.object(record.kind, record.object))
-        const format = formatCheck('plugin', record.object, await this.repo.read(record.commit), current?.packageVersion)
+        const format = formatCheck('plugin', record.object, await this.repo.read(record.commit), current?.packageVersion, this.packageOf(this.object(record.kind, record.object)))
         if (format.outcome === 'failed') return this.saveRecord({ ...record, gate: [format], status: 'rejected' })
       }
       this.saveRecord({ ...record, gate })
@@ -471,13 +484,70 @@ export class Evolve {
         }
         this.applier.removeSkill(id)
       } else if (mode === 'delete') {
-        await this.applier.removePlugin(id)
+        await this.applier.removePlugin(id, this.packageOf(object))
       }
       for (const record of this.records.values()) {
         if (record.kind === kind && record.object === id && (record.status === 'pending' || record.status === 'scheduled')) this.saveRecord({ ...record, status: 'rejected' })
       }
       await this.repo.deleteRef(headRef(kind, id))
       this.saveObject({ ...object, effective: null, removed: mode === 'release' ? 'released' : 'deleted' })
+    })
+  }
+
+  /**
+   * Take a package the host installed by another path under management, keeping its package name.
+   * The content becomes a version in effect without being installed again. A plugin that is already managed gets a
+   * new version when its installed content differs; one the user removed comes back.
+   * @param input.revive - false leaves a plugin the user released as it is; a deleted one that is installed again always returns.
+   * @returns the record written; undefined when nothing changed or the content is not a valid package of that name.
+   */
+  adoptInstalled(input: { id: string; package: string; title: string; files: Files; reason: string; revive: boolean }): Promise<ChangeRecord | undefined> {
+    return this.exclusive(async () => {
+      if (!ID_PATTERN.test(input.id)) return undefined
+      let object = this.objects.get(key('plugin', input.id))
+      if (object?.removed === 'released' && !input.revive) return undefined
+      const current = object && !object.removed ? this.effectiveVersion(object) : undefined
+      if (current && !changedPaths(await this.repo.read(current.commit), input.files).length) return undefined
+      // The installed version is what it is: the format check runs without the rule that versions increase.
+      const format = formatCheck('plugin', input.id, input.files, undefined, input.package)
+      if (format.outcome !== 'passed') return undefined
+      object = object
+        ? { ...object, package: input.package, removed: undefined }
+        : { kind: 'plugin', id: input.id, title: input.title || input.id, versions: [], effective: null, paused: false, package: input.package }
+      const time = this.now()
+      const commit = await this.repo.commit(input.files, { parent: current?.commit, message: input.reason, actor: 'user', time })
+      const version = (object.versions.at(-1)?.version ?? 0) + 1
+      const packageVersion = readManifest(input.files)?.version
+      const record: ChangeRecord = {
+        id: randomUUID(), type: 'change', kind: 'plugin', object: input.id, base: current?.version ?? null, version, commit,
+        actor: 'user', source: 'host', reason: input.reason, time: time.toISOString(), status: 'effective', gate: [format],
+        ...(typeof packageVersion === 'string' ? { packageVersion } : {}),
+      }
+      await this.repo.setRef(recordRef('plugin', input.id, record.id), commit)
+      await this.repo.setRef(versionRef('plugin', input.id, version), commit)
+      await this.repo.setRef(headRef('plugin', input.id), commit)
+      object.versions.push(this.versionOf({ ...record, version }))
+      object.effective = version
+      this.saveObject(object)
+      return this.saveRecord(record)
+    })
+  }
+
+  /**
+   * Note that a managed plugin was uninstalled by another path: it leaves management as deleted.
+   * @param name - package name that was removed.
+   * @returns whether a managed plugin carried that name.
+   */
+  uninstalled(name: string): Promise<boolean> {
+    return this.exclusive(async () => {
+      const object = [...this.objects.values()].find(candidate => candidate.kind === 'plugin' && !candidate.removed && this.packageOf(candidate) === name)
+      if (!object) return false
+      for (const record of this.records.values()) {
+        if (record.kind === 'plugin' && record.object === object.id && (record.status === 'pending' || record.status === 'scheduled')) this.saveRecord({ ...record, status: 'rejected' })
+      }
+      await this.repo.deleteRef(headRef('plugin', object.id))
+      this.saveObject({ ...object, effective: null, removed: 'deleted' })
+      return true
     })
   }
 

@@ -20,7 +20,9 @@ import { proposalSkill, registerCards, type ActionCardsService } from './cards.t
 import { runCases } from './cases.ts'
 import { Evolve } from './engine.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
-import { API, EvolveError, KINDS, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
+import { hookInstalls, type InstallHook } from './install-hook.ts'
+import { API, EvolveError, KINDS, PAGE_PREFIX, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
+import { pageId, readPage } from './pages.ts'
 import { mountReview } from './review-host.ts'
 import { signalFeed } from './signals-host.ts'
 import { SignalLog } from './signals.ts'
@@ -50,19 +52,22 @@ export interface PluginHealth {
 }
 
 /** The host's plugin manager, looked up per call so that the plugin also loads where none is offered. */
-function pluginHost(ctx: Context, owners: ToolOwners): PluginHost {
-  const idOf = (name: string) => name.slice(PLUGIN_SCOPE.length + 1)
+function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | undefined): PluginHost {
+  const idOf = (name: string) => pageId(name) ?? name.slice(PLUGIN_SCOPE.length + 1)
+  /** Installations and removals started here are marked, so the install hook does not take them for the host's. */
+  const own = <T>(key: string, run: () => Promise<T>) => hook()?.own(key, run) ?? run()
   return {
     async install(spec, expected) {
       const manager = ctx.get('pluginManager')
       if (!manager) return { ok: false, detail: 'plugin management is unavailable in this host' }
-      const result = await owners.track(idOf(expected.name), () => manager.installBundle(spec, { expected }), outcome => outcome.application === 'applied')
+      const result = await owners.track(idOf(expected.name), () => own(spec, () => manager.installBundle(spec, { expected })), outcome => outcome.application === 'applied')
       if (result.application === 'applied') return { ok: true }
       if (result.application === 'restart-required') return { ok: true, restartRequired: true }
       return { ok: false, detail: result.error?.diagnostic ?? result.error?.code ?? result.application }
     },
     async remove(name) {
-      await ctx.get('pluginManager')?.removeBundle(name)
+      const manager = ctx.get('pluginManager')
+      if (manager) await own(name, () => manager.removeBundle(name))
       owners.forget(idOf(name))
     },
   }
@@ -102,6 +107,8 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   const home = config.home ?? join(dshHome(), 'evolve')
   const userSkills = join(dshHome(), 'skills')
   mkdirSync(home, { recursive: true })
+  let hook: InstallHook | undefined
+  let health: { at: number; value: Record<string, PluginHealth> } = { at: 0, value: {} }
   const owners = new ToolOwners(home, () => {
     try { return ctx.tools.getAll().map(tool => tool.name) } catch { return undefined }
   })
@@ -127,7 +134,7 @@ function applyImpl(ctx: Context, config: Config = {}): void {
 
   const evolve = Evolve.open({
     home,
-    host: pluginHost(ctx, owners),
+    host: pluginHost(ctx, owners, () => hook),
     skillsChanged: invalidateSkills,
     userSkills,
     cases: (files, previous) => {
@@ -142,9 +149,49 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   evolve.catch((error: unknown) => ctx.logger.warn('evolve: store is unavailable: %o', error))
   // A reloaded plugin opens the store again after the transitions running here finish.
   ctx.effect(() => () => { void evolve.then((store) => { store.close() }, () => undefined) }, 'evolve: store')
-  // Changes that waited for a turn when the store was last closed take effect once plugins can be installed.
-  ctx.inject(['pluginManager'], () => {
+  /** Take an installed page of the kernel under management; a page the user released returns only on a new installation. */
+  /** Take every installed page under management; defined while the plugin manager is available. */
+  let scanPages: (() => Promise<void>) | undefined
+  const adoptPage = async (name: string, spec: string, revive: boolean): Promise<void> => {
+    const id = pageId(name)
+    if (id === undefined) return
+    const store = await evolve
+    if (!store.config.pages) return
+    const profile = (ctx as unknown as { get(name: 'profileContext'): { dir?: string } | undefined }).get('profileContext')?.dir
+    const page = readPage(name, spec, profile && join(profile, 'node_modules'), store.config.language)
+    if (!page) return
+    const reason = store.config.language === 'zh' ? '由内核的「个性化页面」卡片创建。' : 'Created from the kernel\'s personalized page card.'
+    await store.adoptInstalled({ id, package: name, title: page.title, files: page.files, reason, revive })
+    health.at = 0
+  }
+  ctx.inject(['pluginManager'], (scope) => {
+    const manager = scope.pluginManager
+    // Changes that waited for a turn when the store was last closed take effect once plugins can be installed.
     void evolve.then(store => store.resumeScheduled()).catch((error: unknown) => ctx.logger.warn('evolve: resuming scheduled changes failed: %o', error))
+    // The host has no extension point at installation, so its plugin manager is observed from outside.
+    const attached = hookInstalls(manager, {
+      installed: async (spec, outcome, own) => {
+        if (own || (outcome.application !== 'applied' && outcome.application !== 'restart-required') || typeof outcome.bundle !== 'string') return
+        await adoptPage(outcome.bundle, spec, true)
+      },
+      removed: async (name, own) => {
+        if (own) return
+        if (await (await evolve).uninstalled(name)) owners.forget(pageId(name) ?? name.slice(PLUGIN_SCOPE.length + 1))
+        health.at = 0
+      },
+    }, (message, error) => { ctx.logger.warn(`${message}: %o`, error) })
+    hook = attached
+    if (!attached.attached) ctx.logger.warn('evolve: installations are not observed: %s', attached.reason)
+    scope.effect(() => () => {
+      attached.detach()
+      if (hook === attached) hook = undefined
+    }, 'evolve: install hook')
+    // Pages installed before this plugin, while it was not running, or while the setting was off.
+    scanPages = async () => {
+      for (const bundle of await manager.listBundles()) if (bundle.installed && bundle.name.startsWith(PAGE_PREFIX)) await adoptPage(bundle.name, '', false)
+    }
+    scope.effect(() => () => { scanPages = undefined }, 'evolve: page scan')
+    void scanPages().catch((error: unknown) => { ctx.logger.warn('evolve: installed pages were not read: %o', error) })
   })
 
   const signals = new SignalLog(home)
@@ -163,17 +210,16 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   }
   const candidates = (store: Evolve) => adoptable(userSkills, new Set(store.list().filter(object => object.kind === 'skill').map(object => object.id)))
   /** How the host carries each effective managed plugin; read at most every twenty seconds. */
-  let health: { at: number; value: Record<string, PluginHealth> } = { at: 0, value: {} }
   const pluginHealth = async (store: Evolve): Promise<Record<string, PluginHealth>> => {
     const manager = ctx.get('pluginManager')
     if (!manager || Date.now() - health.at < 20000) return health.value
     const value: Record<string, PluginHealth> = {}
     try {
       const plugins = store.list().filter(object => object.kind === 'plugin' && object.effective !== null)
-      const bundles = plugins.length === 0 ? [] : await manager.listBundles({ names: plugins.map(object => packageName(object.id)) })
+      const bundles = plugins.length === 0 ? [] : await manager.listBundles({ names: plugins.map(object => object.package ?? packageName(object.id)) })
       const entries = plugins.length === 0 ? [] : (await (ctx as unknown as { get(name: 'pluginInventory'): Inventory | undefined }).get('pluginInventory')?.list())?.entries ?? []
       for (const object of plugins) {
-        const bundle = bundles.find(candidate => candidate.name === packageName(object.id))
+        const bundle = bundles.find(candidate => candidate.name === (object.package ?? packageName(object.id)))
         if (!bundle) continue
         const failed = bundle.rows.map(row => entries.find(entry => entry.entryId === row.entryId)).find(entry => entry?.fiberPhase === 'failed')
         value[object.id] = bundle.error?.code === 'incompatible-version'
@@ -246,7 +292,7 @@ function applyImpl(ctx: Context, config: Config = {}): void {
           return writeJson(res, 200, { records: store.history(kind as Kind, id) })
         }
         await reconcile(store)
-        return writeJson(res, 200, { objects: await objects(store), pending: store.pending(), config: store.config, review: await review.state(), adoptable: candidates(store) })
+        return writeJson(res, 200, { objects: await objects(store), pending: store.pending(), config: store.config, review: await review.state(), adoptable: candidates(store), hook: { attached: hook?.attached === true, ...(hook?.reason ? { reason: hook.reason } : {}) } })
       }
       if (req.method !== 'POST') return writeJson(res, 405, { error: 'method' })
       const body = await readJsonBody(req)
@@ -280,7 +326,9 @@ function applyImpl(ctx: Context, config: Config = {}): void {
           return writeJson(res, 200, { objects: await objects(store) })
         }
         case 'config': {
+          const pagesBefore = store.config.pages
           const saved = store.setConfig(body.config)
+          if (saved.pages && !pagesBefore) await scanPages?.().catch((error: unknown) => { ctx.logger.warn('evolve: installed pages were not read: %o', error) })
           await review.sync().catch((error: unknown) => { ctx.logger.warn('evolve: the review task was not updated: %o', error) })
           return writeJson(res, 200, { config: store.config.review.enabled === saved.review.enabled ? saved : store.config })
         }

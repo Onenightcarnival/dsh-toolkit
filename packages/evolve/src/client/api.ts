@@ -36,6 +36,8 @@ export interface EvolveState {
   config?: Config
   review?: ReviewState
   adoptable: Adoptable[]
+  /** Whether installations by the host are observed; when not, pages the kernel creates are not taken under management. */
+  hook?: { attached: boolean; reason?: string }
   /** Records submitted from each watched session. */
   sessions: Record<string, ChangeRecord[]>
   /** Record the page should show next. */
@@ -53,7 +55,7 @@ async function request<T>(query: string, body?: unknown): Promise<T> {
 }
 
 export const evolveApi = {
-  state: () => request<{ objects: ObjectSummary[]; pending: ChangeRecord[]; config: Config; review: ReviewState; adoptable: Adoptable[] }>(''),
+  state: () => request<{ objects: ObjectSummary[]; pending: ChangeRecord[]; config: Config; review: ReviewState; adoptable: Adoptable[]; hook: { attached: boolean; reason?: string } }>(''),
   history: (kind: Kind, id: string) => request<{ records: ChangeRecord[] }>(`?object=${encodeURIComponent(`${kind}/${id}`)}`),
   session: (id: string) => request<{ records: ChangeRecord[] }>(`?session=${encodeURIComponent(id)}`),
   diff: (record: string) => request<{ record: ChangeRecord; files: FileDiff[] }>(`?diff=${encodeURIComponent(record)}`),
@@ -113,7 +115,7 @@ export function createStore(
   const refresh = async () => {
     try {
       const [main, ...sessions] = await Promise.all([api.state(), ...[...watched.keys()].map(async id => [id, (await api.session(id)).records] as const)])
-      publish({ loaded: true, objects: main.objects, pending: main.pending, config: main.config, review: main.review, adoptable: main.adoptable, sessions: Object.fromEntries(sessions), focus: state.focus })
+      publish({ loaded: true, objects: main.objects, pending: main.pending, config: main.config, review: main.review, adoptable: main.adoptable, hook: main.hook, sessions: Object.fromEntries(sessions), focus: state.focus })
     } catch (error) {
       publish({ ...state, loaded: true, error: error instanceof Error ? error.message : String(error) })
     }
