@@ -17,10 +17,11 @@ An `id` consists of lowercase letters, digits and hyphens; a skill's `id` equals
 
 | Tool | Purpose |
 |---|---|
-| `evolve_list` | Lists managed objects, effective versions, pending change counts and the gate configuration |
+| `evolve_list` | Lists managed objects, effective versions, pending changes, the gate configuration, signal summaries and whether an object needs improvement; a plugin the kernel does not load carries the reason |
 | `evolve_checkout` | Writes the effective version into an empty directory inside the session working directory; an unknown `id` yields the template of a new object |
 | `evolve_submit` | Records the directory as one change and runs the gate; the whole directory becomes the new content; the directory is deleted once the change is in effect or scheduled |
 | `evolve_history` | Reads the change records of one object, newest first |
+| `evolve_signals` | Reads the signals of one object under its effective version: uses, turns the user stopped, and the latest strong signals with their details |
 | `evolve_rollback` | Proposes making a historical version effective again; goes through the gate |
 
 A working copy stays inside the session working directory, relative paths resolve against that directory, and it holds no symbolic links; limits are 1 MiB per file, 8 MiB and 400 files in total. `node_modules` and `.git` are not read.
@@ -33,7 +34,7 @@ Checks run in order; a change takes effect after all of them pass.
 |---|---|---|---|
 | `format` | Skill: the `name` of `SKILL.md` equals `id`, `description` is present and is not the template text. Plugin: package name, semantic version, version greater than the effective one, `engines.dsh`, the file named by `dsh.bundle.patch` exists | On, fixed | On, fixed |
 | `packageCheck` | Runs `scripts.check` in a temporary copy of the content with a 60-second timeout; dependencies are not installed at that point. Skipped without that script | Not applicable | On |
-| `cases` | Not implemented; recorded as skipped when on | Off | Off |
+| `cases` | Skills only. The `cases.json` of the effective version is the yardstick (the submitted one when there is none); the new version and the effective one each answer every case, graded by the default model; fewer passes than the effective version fails the check. Skipped for a skill without `cases.json` | Off | Not applicable |
 | `approval` | The change becomes pending and takes effect after approval | Off | On |
 
 - A plugin declaring a `preinstall`, `install` or `postinstall` script always requires approval.
@@ -64,7 +65,8 @@ Located at `$DSH_HOME/evolve/`; the `home` option overrides it.
 | `repo/` | Bare git repository holding the complete content of every change; readable with standard git |
 | `ledger.jsonl` | Change records and object state, append-only; the last line per identifier wins |
 | `config.json` | Configuration of the gate, the scheduled review and the usage record |
-| `usage.jsonl` | Usage record: conversation id, turn and time of each load of a managed skill, and the turns the user stopped |
+| `signals.jsonl` | Signal record: uses, turns the user stopped and strong signals |
+| `tools.json` | Tool names each managed plugin registered |
 | `reviews.jsonl` | Each review: conversation id, time, the window it read and the number of uses |
 | `review.json` | Id of the automation task this plugin created |
 | `review/` | Working directory of review conversations |
@@ -95,9 +97,9 @@ Available where the kernel offers automation tasks and Agent presets.
 |---|---|
 | Task | This plugin keeps one weekly task under Automation tasks, in the host's time zone; its title follows the interface language |
 | Conversation | A new conversation each time, with `review/` as its working directory and the preset `evolve-review` |
-| Tools of the preset | `read`, `write`, `edit`, `evolve_list`, `evolve_checkout`, `evolve_submit`, `evolve_history`, `evolve_review_input`, `evolve_review_session` |
+| Tools of the preset | `read`, `write`, `edit`, `evolve_list`, `evolve_checkout`, `evolve_submit`, `evolve_history`, `evolve_signals`, `evolve_review_input`, `evolve_review_session` |
 | Identity | Changes submitted from a conversation under that preset are recorded as the scheduled review and pass the gate according to `scheduledChanges` |
-| Input | The usage record and the change records since the last review |
+| Input | Uses, strong signals and change records since the last review |
 | Result | The Evolve page lists each review with the number of uses it read and the changes it submitted |
 
 | Tool | Purpose |
@@ -110,19 +112,58 @@ Available where the kernel offers automation tasks and Agent presets.
 - The task does not run while the app is closed.
 - The preset `evolve-review` appears in the kernel's preset list.
 
-## Usage record
+## Adopting, releasing and deleting
 
-With `signals` on, each load of an effective managed skill by the Agent adds one entry: skill id, conversation id, turn and time; a turn the user stopped adds another. The record stays on this device in `usage.jsonl` and holds no conversation content. Use of plugins is not recorded.
+Only the user can do these; the Agent has no tool for them.
+
+| Action | Skill | Plugin |
+|---|---|---|
+| Manage | A skill of the user skill directory `$DSH_HOME/skills` whose name matches its place: its content becomes version 1 and the original is removed | Not offered |
+| Stop managing | The effective content is written back to `$DSH_HOME/skills/<id>` and changes are no longer recorded; refused when that directory exists | Stays installed; changes are no longer recorded |
+| Delete | Removed from the skill directory and no longer available | Uninstalled |
+
+- Releasing or deleting rejects the object's pending changes; earlier versions stay in the version store.
+- A later change submitted under the same `id` takes the object back under management and continues its version numbers.
+
+## Manual edits
+
+When the user edits files under `live/skills/<id>/` directly, the edit is recorded as a version in effect, attributed to the user and without the gate, before the state is read or that skill is checked out or submitted. An edit that fails the format check is not recorded until it passes. Installed plugins are not checked.
+
+## Plugin load state
+
+| State | Meaning |
+|---|---|
+| Needs adapting | The running kernel is outside the range the plugin declares in `engines.dsh`, so the kernel refuses to load it |
+| Not loaded | An entry of the plugin failed to start |
+
+The state comes from the kernel's plugin management, read at most every 20 seconds; `evolve_list` hands the reason to the Agent.
+
+## Signals
+
+With `signals` on, signals are recorded on this device in `signals.jsonl`; each entry names the object and the version in effect.
+
+| Signal | Source | Strength |
+|---|---|---|
+| One use | The Agent loads a managed skill, or calls a tool a managed plugin registered | Counted only |
+| The user stopped the turn | The turn used the object | Weak |
+| Failed tool call | A managed plugin's tool returned an error; the error code and message are recorded | Strong |
+| Noted problem | One sentence the user writes on the object's page | Strong |
+| Answer marked bad | The user rated an answer negatively and its turn used the object; the category and the user's note are recorded, once per answer | Strong |
+
+- "Needs improvement": 3 strong signals since the tenth latest use of the effective version. A new version starts counting anew.
+- "Worse than before": once a new version has 5 uses, the strong signals and stopped turns during those uses are compared with those of the last 5 uses of the version before it; more of them sets the mark and adds one to the entry button's count. It only informs; nothing is rolled back.
+- Tool ownership is inferred: tool names that appear while a managed plugin is being installed count as that plugin's tools.
+- Signals do not trigger changes or rollbacks. When the Agent or the scheduled review reads signals, their text goes to the current model service with the conversation.
 
 ## Interface
 
 | Place | Content |
 |---|---|
-| "Evolve" button in the conversation input | Opens the Evolve page in the session's right sidebar; shows the number of pending changes |
-| Evolve page in the right sidebar | Pending changes (gate results, differences, approve and apply / return for changes / reject), managed objects, an object's history with "Roll back to this version", pause, review runs and "Review now" |
+| "Evolve" button in the conversation input | Opens the Evolve page in the session's right sidebar; shows the number of pending changes plus objects that do worse than before |
+| Evolve page in the right sidebar | Pending changes (gate results, differences, approve and apply / return for changes / reject), managed objects with their "Needs improvement", "Worse than before", "Needs adapting" and "Not loaded" marks, an object's signals and history, "Roll back to this version", pause, noting a problem, stop managing, delete, skills that can be managed, review runs and "Review now" |
 | Change notice below an answer | Changes the turn submitted and their status; "View change" opens the record, "Undo" rolls back to the version before the change |
 | Proposal card below an answer | The object to create or improve, the description and the basis; "Create" or "Improve", "Not now" |
-| Evolve section in Settings | Gate switches for skills and plugins, the scheduled review with its weekday and time, handling of changes from scheduled reviews, the usage record switch |
+| Evolve section in Settings | Gate switches for skills and plugins (including the cases check for skills), the scheduled review with its weekday and time, handling of changes from scheduled reviews, the usage record switch |
 
 - "Return for changes" writes the note into the record; the Agent reads it with `evolve_history`.
 - "Undo" is offered only while the change is the effective version and an earlier version exists.
@@ -134,14 +175,18 @@ With `signals` on, each load of an effective managed skill by the Agent adds one
 
 | Request | Result |
 |---|---|
-| `GET` | Managed objects, pending changes, configuration, the state of the scheduled review and its latest 10 runs |
+| `GET` | Managed objects (with signal summaries and plugin load states), pending changes, configuration, the state of the scheduled review and its latest 10 runs, skills that can be managed |
 | `GET ?object=<kind>/<id>` | Change records of that object |
 | `GET ?session=<session>` | Change records submitted from that session, with their turn |
 | `GET ?diff=<record>` | File differences between the record and its base version |
+| `GET ?signals=<kind>/<id>` | The latest 20 strong signals of that object |
 | `POST {action: "approve", record}` | Approves and applies |
 | `POST {action: "reject", record, note?}` | Declines |
 | `POST {action: "rollback", kind, id, version}` | User rollback, effective at once |
 | `POST {action: "pause", kind, id, paused}` | Pauses or resumes changes to the object |
+| `POST {action: "problem", kind, id, text}` | Notes a problem for the object; counts as a strong signal |
+| `POST {action: "adopt", id, reason}` | Takes a skill of the user skill directory under management |
+| `POST {action: "remove", kind, id, mode}` | `mode` is `release` (stop managing) or `delete` |
 | `POST {action: "config", config}` | Merges the configuration and brings the automation task in line with it |
 | `POST {action: "review"}` | Runs the review now; 409 with `pending` or `unavailable` when it cannot run |
 
@@ -156,6 +201,7 @@ Configuration changed through the interface and the API is kept in `config.json`
 
 | Key | Default | Meaning |
 |---|---|---|
+| `gate.skill.cases` | `false` | Skill changes run the cases check |
 | `gate.skill.approval` | `false` | Skill changes need approval |
 | `gate.plugin.packageCheck` | `true` | Run the plugin's own check |
 | `gate.plugin.approval` | `true` | Plugin changes need approval |
@@ -163,13 +209,14 @@ Configuration changed through the interface and the API is kept in `config.json`
 | `review.enabled` | `true` | Scheduled review |
 | `review.weekday` | `1` | Weekday, 1 for Monday to 7 for Sunday |
 | `review.time` | `09:00` | Local time |
-| `signals` | `true` | Usage record |
+| `signals` | `true` | Record signals |
 | `language` | `en` | Language of the names written into the kernel, `zh` or `en`; reported by the interface |
 
 ## Scope
 
-- Provides the version store, gate, taking effect and rollback, Agent tools, proposal cards, scheduled review, usage record, local API and interface.
-- The cases check, the "needs improvement" mark, adopting existing plugins and deleting objects are not implemented.
+- Provides the version store, the gate (including the cases check for skills), taking effect and rollback, Agent tools, proposal cards, scheduled review, signals and the improvement mark, adopting, releasing and deleting, the local API and the interface.
+- Plugins created by the kernel's personalized pages cannot be taken under management.
+- The "answer marked bad" signal depends on the kernel's message feedback event.
 - Ships in the `@onenightcarnival/dsh-toolkit` bundle under the module key `evolve`; also installable as a standalone plugin.
 
 ## Development

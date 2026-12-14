@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { Evolve } from './engine.ts'
 import type { ReviewConfig } from './model.ts'
-import type { UsageLog, Use } from './usage.ts'
+import type { SignalLog, Use } from './signals.ts'
 
 /** Agent preset of review sessions; a session under it acts as the scheduled review. */
 export const REVIEW_PRESET = 'evolve-review'
@@ -140,14 +140,14 @@ export function renderTranscript(events: readonly LogEvent[], first: number, las
 
 export interface ReviewToolDeps {
   evolve: Promise<Evolve>
-  usage: UsageLog
+  signals: SignalLog
   log: ReviewLog
   /** Events of a session, oldest first; undefined when the host cannot read session logs. */
   readSession: ((session: string) => Promise<readonly LogEvent[]>) | undefined
   now?: () => Date
 }
 
-const turnOf = (use: Use) => ({ session: use.session, turn: use.turn, time: use.time, stopped: use.stopped })
+const turnOf = (use: Use) => ({ session: use.session, turn: use.turn, version: use.version, time: use.time, stopped: use.stopped })
 
 /** The tools only a review session has. Each returns a JSON string with `ok`. */
 export function reviewTools(deps: ReviewToolDeps) {
@@ -155,13 +155,13 @@ export function reviewTools(deps: ReviewToolDeps) {
   const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] }
   return [defineTool({
     name: 'evolve_review_input',
-    description: 'Start the review: every managed object with the turns that used it since the last review, how many of them the user stopped, and the changes recorded since then.',
+    description: 'Start the review: every managed object with the turns that used it since the last review, how many of them the user stopped, the strong signals (failed tool calls, problems the user noted, answers marked bad) and the changes recorded since then.',
     parameters: {},
     output,
     execute: async (_args, exec) => {
       const store = await deps.evolve
-      const run = deps.log.begin(sessionOf(exec), deps.now?.() ?? new Date(), (since, until) => deps.usage.read(since, until).length)
-      const uses = deps.usage.read(run.since, run.until)
+      const run = deps.log.begin(sessionOf(exec), deps.now?.() ?? new Date(), (since, until) => deps.signals.read(since, until).length)
+      const uses = deps.signals.read(run.since, run.until)
       const objects = store.list().map((object) => {
         const own = uses.filter(use => use.kind === object.kind && use.id === object.id)
         const records = store.history(object.kind, object.id).filter(record => run.since === undefined || record.time > run.since).slice(0, 10)
@@ -169,6 +169,8 @@ export function reviewTools(deps: ReviewToolDeps) {
           kind: object.kind, id: object.id, title: object.title, version: object.effective, paused: object.paused,
           uses: own.length, stopped: own.filter(use => use.stopped).length,
           turns: own.slice(-MAX_TURNS_LISTED).map(turnOf),
+          signals: deps.signals.signals(object.kind, object.id).filter(signal => (run.since === undefined || signal.time > run.since) && signal.time <= run.until)
+            .map(signal => ({ type: signal.type, version: signal.version, time: signal.time, ...(signal.detail ? { detail: signal.detail } : {}) })),
           changes: records.map(record => ({ type: record.type, status: record.status, actor: record.actor, time: record.time, reason: record.reason })),
         }
       })
@@ -192,7 +194,7 @@ export function reviewTools(deps: ReviewToolDeps) {
       const session = String(args.session), turn = Number(args.turn)
       const following = Math.min(3, Math.max(0, Number.isInteger(args.following) ? Number(args.following) : 1))
       // Only turns the usage record names can be read.
-      const known = deps.usage.read(undefined, (deps.now?.() ?? new Date()).toISOString()).some(use => use.session === session && use.turn === turn)
+      const known = deps.signals.read(undefined, (deps.now?.() ?? new Date()).toISOString()).some(use => use.session === session && use.turn === turn)
       if (!known) return JSON.stringify({ ok: false, error: { code: 'missing', message: 'This turn is not in the usage record. Use a session and turn from evolve_review_input.' } })
       if (deps.readSession === undefined) return JSON.stringify({ ok: false, error: { code: 'unavailable', message: 'Session logs cannot be read in this host.' } })
       try {

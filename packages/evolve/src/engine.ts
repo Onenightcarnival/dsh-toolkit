@@ -15,6 +15,7 @@ import {
   DEFAULT_CONFIG, ID_PATTERN, KINDS, fail,
   type Actor, type ChangeRecord, type CheckResult, type Config, type Files, type Kind, type ManagedObject, type ObjectVersion,
 } from './model.ts'
+import { readDirectory, writeDirectory } from './pack.ts'
 import { Repo, changedPaths, headRef, recordRef, versionRef } from './repo.ts'
 
 export interface Deps {
@@ -27,6 +28,10 @@ export interface Deps {
    * Absent: plugin changes take effect at once.
    */
   afterTurn?: (source: string, run: () => Promise<void>) => void
+  /** The user's own skill directory; a released skill is written to `<directory>/<id>`. */
+  userSkills?: string
+  /** The cases check for a submitted skill and the content in effect; absent, the check is skipped. */
+  cases?: (files: Files, previous: Files | undefined) => Promise<CheckResult>
   now?: () => Date
 }
 
@@ -48,6 +53,8 @@ export interface ObjectSummary {
   title: string
   effective: number | null
   packageVersion?: string
+  /** Version the effective one was written against. */
+  previous: number | null
   versions: number
   pending: number
   paused: boolean
@@ -61,7 +68,7 @@ export interface FileDiff {
   after?: string
 }
 
-type Line = { record: ChangeRecord } | { object: Pick<ManagedObject, 'kind' | 'id' | 'title' | 'effective' | 'paused'> }
+type Line = { record: ChangeRecord } | { object: Pick<ManagedObject, 'kind' | 'id' | 'title' | 'effective' | 'paused' | 'removed'> }
 
 const key = (kind: Kind, id: string) => `${kind}/${id}`
 const TEXT_LIMIT = 64 * 1024
@@ -183,7 +190,10 @@ export class Evolve {
 
   private saveObject(object: ManagedObject): void {
     this.objects.set(key(object.kind, object.id), object)
-    this.append({ object: { kind: object.kind, id: object.id, title: object.title, effective: object.effective, paused: object.paused } })
+    this.append({ object: {
+      kind: object.kind, id: object.id, title: object.title, effective: object.effective, paused: object.paused,
+      ...(object.removed ? { removed: object.removed } : {}),
+    } })
   }
 
   /** Run state transitions one at a time. */
@@ -197,8 +207,10 @@ export class Evolve {
     return this.deps.now?.() ?? new Date()
   }
 
+  /** A managed object; one the user removed counts as missing. */
   private object(kind: Kind, id: string): ManagedObject {
-    return this.objects.get(key(kind, id)) ?? fail('missing', key(kind, id))
+    const object = this.objects.get(key(kind, id))
+    return object && !object.removed ? object : fail('missing', key(kind, id))
   }
 
   private effectiveVersion(object: ManagedObject): ObjectVersion | undefined {
@@ -217,12 +229,13 @@ export class Evolve {
   }
 
   list(): ObjectSummary[] {
-    return [...this.objects.values()].map(object => ({
+    return [...this.objects.values()].filter(object => !object.removed).map(object => ({
       kind: object.kind,
       id: object.id,
       title: object.title,
       effective: object.effective,
       packageVersion: this.effectiveVersion(object)?.packageVersion,
+      previous: this.records.get(this.effectiveVersion(object)?.record ?? '')?.base ?? null,
       versions: object.versions.length,
       pending: [...this.records.values()].filter(r => r.kind === object.kind && r.object === object.id && r.status === 'pending').length,
       paused: object.paused,
@@ -250,6 +263,7 @@ export class Evolve {
 
   /** Content and version number of the effective version, or undefined when the object has none. */
   async checkout(kind: Kind, id: string): Promise<{ files: Files; version: number } | undefined> {
+    if (kind === 'skill') await this.reconcile()
     const current = this.effectiveVersion(this.object(kind, id))
     return current && { files: await this.repo.read(current.commit), version: current.version }
   }
@@ -273,7 +287,13 @@ export class Evolve {
     return this.exclusive(async () => {
       if (!KINDS.includes(input.kind) || !ID_PATTERN.test(input.id)) fail('invalid', 'kind or id')
       if (!input.reason.trim()) fail('invalid', 'reason')
-      const existing = this.objects.get(key(input.kind, input.id))
+      if (input.kind === 'skill') await this.recordManualEdits(input.id)
+      let existing = this.objects.get(key(input.kind, input.id))
+      // An object the user removed comes back under management with its history; its numbering continues.
+      if (existing?.removed) {
+        existing = { ...existing, effective: null, paused: false, removed: undefined }
+        this.saveObject(existing)
+      }
       if (existing?.paused) fail('paused', key(input.kind, input.id))
       const base = existing ? this.effectiveVersion(existing) : undefined
       if (base && !changedPaths(await this.repo.read(base.commit), input.files).length) fail('unchanged')
@@ -291,15 +311,15 @@ export class Evolve {
       if (!existing) this.saveObject({ kind: input.kind, id: input.id, title: title || input.id, versions: [], effective: null, paused: false })
       // Until a version takes effect, a later submission may still name the object.
       else if (existing.effective === null && title && title !== existing.title) this.saveObject({ ...existing, title })
-      record.gate = await this.runChecks(record, input.files, base?.packageVersion)
+      record.gate = await this.runChecks(record, input.files, base)
       if (record.gate.some(check => check.outcome === 'failed')) return this.saveRecord({ ...record, status: 'rejected' })
       if (record.gate.some(check => check.outcome === 'waiting')) return this.saveRecord(record)
       return this.proceed(record)
     })
   }
 
-  private async runChecks(record: ChangeRecord, files: Files, effectivePackageVersion: string | undefined): Promise<CheckResult[]> {
-    const format = formatCheck(record.kind, record.object, files, effectivePackageVersion)
+  private async runChecks(record: ChangeRecord, files: Files, base: ObjectVersion | undefined): Promise<CheckResult[]> {
+    const format = formatCheck(record.kind, record.object, files, base?.packageVersion)
     const results: CheckResult[] = [format]
     if (format.outcome === 'failed') return results
     if (record.kind === 'plugin' && this.settings.gate.plugin.packageCheck) {
@@ -307,7 +327,15 @@ export class Evolve {
       results.push(checked)
       if (checked.outcome === 'failed') return results
     }
-    if (this.settings.gate[record.kind].cases) results.push({ check: 'cases', outcome: 'skipped', detail: 'case runs are not available yet' })
+    if (this.settings.gate[record.kind].cases) {
+      const cases: CheckResult = record.kind === 'plugin'
+        ? { check: 'cases', outcome: 'skipped', detail: 'cases apply to skills' }
+        : this.deps.cases
+          ? await this.deps.cases(files, base && await this.repo.read(base.commit))
+          : { check: 'cases', outcome: 'skipped', detail: 'case runs are unavailable in this host' }
+      results.push(cases)
+      if (cases.outcome === 'failed') return results
+    }
     if (needsApproval(this.settings, record.kind, record.actor, files)) results.push({ check: 'approval', outcome: 'waiting' })
     return results
   }
@@ -420,5 +448,80 @@ export class Evolve {
   setPaused(kind: Kind, id: string, paused: boolean): void {
     const object = this.object(kind, id)
     this.saveObject({ ...object, paused })
+  }
+
+  /**
+   * Take an object out of management, on the user's instruction.
+   * `release` leaves the content in use: a skill moves to the user's skill directory, a plugin stays installed.
+   * `delete` removes it: the skill leaves the live directory, the plugin is uninstalled.
+   * Pending changes of the object are rejected. The versions stay in the store.
+   * @throws EvolveError `missing`; `occupied` when a released skill's directory already exists; `state` when no skill directory is configured.
+   */
+  remove(kind: Kind, id: string, mode: 'release' | 'delete'): Promise<void> {
+    return this.exclusive(async () => {
+      if (kind === 'skill') await this.recordManualEdits(id)
+      const object = this.object(kind, id)
+      const current = this.effectiveVersion(object)
+      if (kind === 'skill') {
+        if (mode === 'release' && current) {
+          if (!this.deps.userSkills) fail('state', 'no user skill directory')
+          const target = join(this.deps.userSkills, id)
+          if (existsSync(target)) fail('occupied', target)
+          writeDirectory(target, await this.repo.read(current.commit))
+        }
+        this.applier.removeSkill(id)
+      } else if (mode === 'delete') {
+        await this.applier.removePlugin(id)
+      }
+      for (const record of this.records.values()) {
+        if (record.kind === kind && record.object === id && (record.status === 'pending' || record.status === 'scheduled')) this.saveRecord({ ...record, status: 'rejected' })
+      }
+      await this.repo.deleteRef(headRef(kind, id))
+      this.saveObject({ ...object, effective: null, removed: mode === 'release' ? 'released' : 'deleted' })
+    })
+  }
+
+  /**
+   * Record edits the user made by hand to live skills: each becomes a version in effect, attributed to the user.
+   * A live skill that no longer passes the format check is left as it is and recorded once it passes again.
+   * @returns the records written.
+   */
+  reconcile(): Promise<ChangeRecord[]> {
+    return this.exclusive(async () => {
+      const written: ChangeRecord[] = []
+      for (const object of [...this.objects.values()]) {
+        if (object.kind !== 'skill' || object.removed) continue
+        const record = await this.recordManualEdits(object.id)
+        if (record) written.push(record)
+      }
+      return written
+    })
+  }
+
+  /** The body of {@link reconcile} for one skill; runs inside a transition. */
+  private async recordManualEdits(id: string): Promise<ChangeRecord | undefined> {
+    const object = this.objects.get(key('skill', id))
+    const current = object && !object.removed ? this.effectiveVersion(object) : undefined
+    if (!object || !current) return undefined
+    const directory = join(this.applier.skillRoot, id)
+    let live: Files
+    try { live = readDirectory(directory) } catch { return undefined }
+    if (!changedPaths(await this.repo.read(current.commit), live).length) return undefined
+    const format = formatCheck('skill', id, live)
+    if (format.outcome !== 'passed') return undefined
+    const time = this.now()
+    const commit = await this.repo.commit(live, { parent: current.commit, message: 'manual edit', actor: 'user', time })
+    const version = (object.versions.at(-1)?.version ?? 0) + 1
+    const record: ChangeRecord = {
+      id: randomUUID(), type: 'change', kind: 'skill', object: id, base: current.version, version, commit,
+      actor: 'user', source: 'manual', reason: '', time: time.toISOString(), status: 'effective', gate: [format],
+    }
+    await this.repo.setRef(recordRef('skill', id, record.id), commit)
+    await this.repo.setRef(versionRef('skill', id, version), commit)
+    await this.repo.setRef(headRef('skill', id), commit)
+    object.versions.push(this.versionOf({ ...record, version }))
+    object.effective = version
+    this.saveObject(object)
+    return this.saveRecord(record)
   }
 }

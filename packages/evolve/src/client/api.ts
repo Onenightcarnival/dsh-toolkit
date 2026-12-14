@@ -1,5 +1,5 @@
 /** Client data layer: the local API and one polled store shared by every evolve surface. */
-import type { FileDiff, ObjectSummary } from '../engine.ts'
+import type { FileDiff, ObjectSummary as StoredObject } from '../engine.ts'
 import { API, type ChangeRecord, type Config, type Kind } from '../model.ts'
 import type { ReviewSummary } from '../review-host.ts'
 
@@ -15,7 +15,18 @@ export interface ReviewState {
   runs: ReviewSummary[]
 }
 
-export type { FileDiff, ObjectSummary }
+import type { Signal, SignalSummary } from '../signals.ts'
+
+/** A managed object with the signals of its effective version. */
+export type ObjectSummary = StoredObject & { signals?: SignalSummary; health?: { state: 'ok' | 'incompatible' | 'failed'; detail?: string } }
+
+/** A skill of the user's own directory that can be brought under management. */
+export interface Adoptable {
+  id: string
+  description: string
+}
+
+export type { FileDiff, Signal, SignalSummary }
 
 export interface EvolveState {
   loaded: boolean
@@ -24,6 +35,7 @@ export interface EvolveState {
   pending: ChangeRecord[]
   config?: Config
   review?: ReviewState
+  adoptable: Adoptable[]
   /** Records submitted from each watched session. */
   sessions: Record<string, ChangeRecord[]>
   /** Record the page should show next. */
@@ -41,7 +53,7 @@ async function request<T>(query: string, body?: unknown): Promise<T> {
 }
 
 export const evolveApi = {
-  state: () => request<{ objects: ObjectSummary[]; pending: ChangeRecord[]; config: Config; review: ReviewState }>(''),
+  state: () => request<{ objects: ObjectSummary[]; pending: ChangeRecord[]; config: Config; review: ReviewState; adoptable: Adoptable[] }>(''),
   history: (kind: Kind, id: string) => request<{ records: ChangeRecord[] }>(`?object=${encodeURIComponent(`${kind}/${id}`)}`),
   session: (id: string) => request<{ records: ChangeRecord[] }>(`?session=${encodeURIComponent(id)}`),
   diff: (record: string) => request<{ record: ChangeRecord; files: FileDiff[] }>(`?diff=${encodeURIComponent(record)}`),
@@ -51,6 +63,10 @@ export const evolveApi = {
   pause: (kind: Kind, id: string, paused: boolean) => request<{ objects: ObjectSummary[] }>('', { action: 'pause', kind, id, paused }),
   config: (config: unknown) => request<{ config: Config }>('', { action: 'config', config }),
   review: () => request<{ review: ReviewState }>('', { action: 'review' }),
+  signals: (kind: Kind, id: string) => request<{ signals: Signal[] }>(`?signals=${encodeURIComponent(`${kind}/${id}`)}`),
+  problem: (kind: Kind, id: string, text: string) => request<{ objects: ObjectSummary[] }>('', { action: 'problem', kind, id, text }),
+  adopt: (id: string, reason: string) => request<{ record: ChangeRecord }>('', { action: 'adopt', id, reason }),
+  remove: (kind: Kind, id: string, mode: 'release' | 'delete') => request<{ objects: ObjectSummary[] }>('', { action: 'remove', kind, id, mode }),
 }
 
 export type EvolveApi = typeof evolveApi
@@ -81,7 +97,7 @@ export function createStore(
     visible: () => typeof document === 'undefined' || document.visibilityState !== 'hidden',
   },
 ): EvolveStore {
-  let state: EvolveState = { loaded: false, objects: [], pending: [], sessions: {} }
+  let state: EvolveState = { loaded: false, objects: [], pending: [], sessions: {}, adoptable: [] }
   let serialized = ''
   const listeners = new Set<() => void>()
   const watched = new Map<string, number>()
@@ -97,7 +113,7 @@ export function createStore(
   const refresh = async () => {
     try {
       const [main, ...sessions] = await Promise.all([api.state(), ...[...watched.keys()].map(async id => [id, (await api.session(id)).records] as const)])
-      publish({ loaded: true, objects: main.objects, pending: main.pending, config: main.config, review: main.review, sessions: Object.fromEntries(sessions), focus: state.focus })
+      publish({ loaded: true, objects: main.objects, pending: main.pending, config: main.config, review: main.review, adoptable: main.adoptable, sessions: Object.fromEntries(sessions), focus: state.focus })
     } catch (error) {
       publish({ ...state, loaded: true, error: error instanceof Error ? error.message : String(error) })
     }

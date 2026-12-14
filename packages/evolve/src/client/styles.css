@@ -91,3 +91,8 @@
 .dsh-evolve-reviews li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid var(--dsh-evolve-line); border-radius: 10px; }
 .dsh-evolve-reviews .dsh-evolve-meta { flex: 1 1 100%; }
 .dsh-evolve-settings select, .dsh-evolve-settings input[type='time'] { padding: 3px 6px; border: 1px solid var(--dsh-evolve-line); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.dsh-evolve-hint { padding: 6px 10px; border-left: 2px solid var(--dsh-evolve-wait); background: var(--dsh-evolve-soft); border-radius: 0 6px 6px 0; font-size: 12px; }
+.dsh-evolve-signals { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; }
+.dsh-evolve-signals li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.dsh-evolve-problem { display: flex; gap: 6px; }
+.dsh-evolve-problem input { flex: 1; min-width: 0; padding: 4px 8px; border: 1px solid var(--dsh-evolve-line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; }

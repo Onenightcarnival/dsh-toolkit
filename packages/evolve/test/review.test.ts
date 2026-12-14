@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { Evolve } from '../src/engine.ts'
 import { REVIEW_PRESET, ReviewLog, renderTranscript, reviewDirectory, reviewTools, scheduledTask, syncSchedule, type LogEvent, type ScheduleService } from '../src/review.ts'
-import { UsageLog } from '../src/usage.ts'
+import { SignalLog } from '../src/signals.ts'
 
 function temp(t: { after(fn: () => void): void }): string {
   const home = mkdtempSync(join(tmpdir(), 'evolve-review-'))
@@ -20,15 +20,15 @@ const skillFiles = (id: string, body: string) =>
 test('the usage record keeps uses by time window and marks turns the user stopped', (t) => {
   const home = temp(t)
   let now = '2026-12-01T10:00:00.000Z'
-  const usage = new UsageLog(home, () => new Date(now))
-  usage.use('skill', 'invoice-check', 's1', 3)
+  const usage = new SignalLog(home, () => new Date(now))
+  usage.use('skill', 'invoice-check', 1, 's1', 3)
   usage.turnEnded('s1', 3, true)
   now = '2026-12-02T10:00:00.000Z'
-  usage.use('skill', 'invoice-check', 's2', 1)
+  usage.use('skill', 'invoice-check', 1, 's2', 1)
   usage.turnEnded('s2', 1, false)
   // A stopped turn that used nothing is not recorded.
   usage.turnEnded('s9', 4, true)
-  const reopened = new UsageLog(home)
+  const reopened = new SignalLog(home)
   assert.deepEqual(reopened.read(undefined, '2026-12-03T00:00:00.000Z').map(use => [use.session, use.turn, use.stopped]), [['s1', 3, true], ['s2', 1, false]])
   assert.deepEqual(reopened.read('2026-12-01T10:00:00.000Z', '2026-12-03T00:00:00.000Z').map(use => use.session), ['s2'])
   assert.deepEqual(reopened.read(undefined, '2026-12-01T12:00:00.000Z').map(use => use.session), ['s1'])
@@ -82,17 +82,17 @@ test('the review tools report uses per object and read only turns the usage reco
   const home = temp(t)
   const evolve = await Evolve.open({ home })
   await evolve.submit({ kind: 'skill', id: 'invoice-check', files: skillFiles('invoice-check', 'Steps.'), reason: 'Create.', actor: 'user', source: 'ui' })
-  const usage = new UsageLog(home, () => new Date('2026-12-10T08:00:00.000Z'))
-  usage.use('skill', 'invoice-check', 's1', 2)
+  const usage = new SignalLog(home, () => new Date('2026-12-10T08:00:00.000Z'))
+  usage.use('skill', 'invoice-check', 1, 's1', 2)
   usage.turnEnded('s1', 2, true)
   const log = new ReviewLog(home)
-  const tools = reviewTools({ evolve: Promise.resolve(evolve), usage, log, readSession: () => Promise.resolve(EVENTS), now: () => new Date('2026-12-14T09:00:00.000Z') })
+  const tools = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: () => Promise.resolve(EVENTS), now: () => new Date('2026-12-14T09:00:00.000Z') })
   const context = { callId: 'c', agent: { session: { id: 'review-1' } } } as unknown as ToolRunContext
   const run = async (name: string, args: unknown = {}) => JSON.parse(await tools.find(tool => tool.name === name)!.execute(args, context) as string)
 
   const input = await run('evolve_review_input')
   assert.deepEqual([input.ok, input.since, input.uses], [true, null, 1])
-  assert.deepEqual(input.objects[0].turns, [{ session: 's1', turn: 2, time: '2026-12-10T08:00:00.000Z', stopped: true }])
+  assert.deepEqual(input.objects[0].turns, [{ session: 's1', turn: 2, version: 1, time: '2026-12-10T08:00:00.000Z', stopped: true }])
   assert.deepEqual([input.objects[0].id, input.objects[0].uses, input.objects[0].stopped, input.objects[0].changes.length], ['invoice-check', 1, 1, 1])
   assert.deepEqual(log.runs().map(entry => [entry.session, entry.uses]), [['review-1', 1]])
 
@@ -103,7 +103,7 @@ test('the review tools report uses per object and read only turns the usage reco
   assert.equal((await run('evolve_review_session', { session: 'other', turn: 1 })).error.code, 'missing')
 
   // The next review starts where this one ended and finds nothing new.
-  const next = reviewTools({ evolve: Promise.resolve(evolve), usage, log, readSession: undefined, now: () => new Date('2026-12-21T09:00:00.000Z') })
+  const next = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: undefined, now: () => new Date('2026-12-21T09:00:00.000Z') })
   const later = JSON.parse(await next[0]!.execute({}, { callId: 'c', agent: { session: { id: 'review-2' } } } as unknown as ToolRunContext) as string)
   assert.deepEqual([later.since, later.uses, later.objects[0].changes.length], ['2026-12-14T09:00:00.000Z', 0, 0])
   assert.match(later.next, /No managed object was used/)

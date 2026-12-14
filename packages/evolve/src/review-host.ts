@@ -1,6 +1,6 @@
 /**
- * Host wiring of the scheduled review: the usage record fed from session events, the review preset and the tools
- * of sessions under it, and the scheduled task kept in line with the configuration.
+ * Host wiring of the scheduled review: the review preset and the tools of sessions under it, and the scheduled
+ * task kept in line with the configuration.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Evolve } from './engine.ts'
@@ -9,10 +9,10 @@ import {
   REVIEW_PERSONA, REVIEW_PRESET, ReviewLog, reviewTools, scheduledTask, syncSchedule,
   type LogEvent, type ReviewRun, type ScheduleService,
 } from './review.ts'
-import { UsageLog } from './usage.ts'
+import type { SignalLog } from './signals.ts'
 
 /** Every tool a review session has besides its own two: the evolve tools, and the file tools its preset mounts. */
-const ALLOWED_TOOLS = ['evolve_list', 'evolve_checkout', 'evolve_submit', 'evolve_history', 'read', 'write', 'edit']
+const ALLOWED_TOOLS = ['evolve_list', 'evolve_checkout', 'evolve_submit', 'evolve_history', 'evolve_signals', 'read', 'write', 'edit']
 
 interface ReviewSession {
   readonly id: unknown
@@ -45,8 +45,6 @@ export interface ReviewSummary extends ReviewRun {
 export interface ReviewHost {
   /** Who a session's tool calls act as. */
   actor(session: ReviewSession | undefined): Actor
-  /** Feed one session event into the usage record. */
-  onEvent(session: { id: unknown }, event: { type: string; data: unknown }): void
   /** Bring the scheduled task in line with the configuration. */
   sync(): Promise<void>
   /**
@@ -64,13 +62,11 @@ export interface ReviewHost {
  * Mount the review.
  * @param ctx - the plugin's context; the preset, the scheduled task and the tool restriction need services the host may not offer.
  * @param home - data directory.
+ * @param signals - the signal record the review reads.
  */
-export function mountReview(ctx: Context, home: string, evolve: Promise<Evolve>): ReviewHost {
+export function mountReview(ctx: Context, home: string, evolve: Promise<Evolve>, signals: SignalLog): ReviewHost {
   const services = ctx as unknown as Services
-  const usage = new UsageLog(home)
   const log = new ReviewLog(home)
-  let store: Evolve | undefined
-  void evolve.then((opened) => { store = opened }, () => undefined)
 
   const isReview = (session: ReviewSession | undefined): boolean => {
     if (session === undefined) return false
@@ -81,7 +77,7 @@ export function mountReview(ctx: Context, home: string, evolve: Promise<Evolve>)
 
   const tools = reviewTools({
     evolve,
-    usage,
+    signals,
     log,
     readSession: async (session) => {
       const query = services.get('sessionQuery')
@@ -153,19 +149,6 @@ export function mountReview(ctx: Context, home: string, evolve: Promise<Evolve>)
 
   return {
     actor: session => isReview(session) ? 'review' : 'agent',
-    onEvent(session, event) {
-      const data = (event.data ?? {}) as { name?: unknown; arguments?: unknown; turn?: unknown; reason?: { kind?: unknown; reason?: { kind?: unknown } } }
-      const sessionId = String(session.id)
-      if (event.type === 'turn/end') {
-        usage.turnEnded(sessionId, Number(data.turn), data.reason?.kind === 'aborted' && data.reason.reason?.kind === 'user')
-        return
-      }
-      if (event.type !== 'tool/call' || data.name !== 'skill' || store?.config.signals !== true) return
-      let name: unknown
-      try { name = (JSON.parse(String(data.arguments)) as { name?: unknown }).name } catch { return }
-      const managed = store.list().some(object => object.kind === 'skill' && object.id === name && object.effective !== null)
-      if (managed) usage.use('skill', String(name), sessionId, Number(data.turn))
-    },
     sync,
     async runNow() {
       const schedule = services.get('schedule')

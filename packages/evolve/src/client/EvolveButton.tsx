@@ -1,4 +1,4 @@
-/** Entry to the Evolve page in the conversation input; carries the number of pending changes. */
+/** Entry to the Evolve page in the conversation input; carries the number of items that need the user's attention. */
 import { useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -27,7 +27,9 @@ function BranchIcon(): ReactElement {
 }
 
 export function EvolveButton({ sessionId, t, store, openPanel }: EvolveButtonProps): ReactElement {
-  const count = useSyncExternalStore(store.subscribe, store.getSnapshot).pending.length
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot)
+  // Pending changes, plus versions that do worse than the one before them.
+  const count = state.pending.length + state.objects.filter(object => object.signals?.observation?.worse === true).length
   const label = count > 0 ? t('panel.open.pending', { count }) : t('panel.open')
   return (
     <span className="dsh-evolve-entry-button" data-pending={count > 0}>

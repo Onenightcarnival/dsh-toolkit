@@ -59,7 +59,7 @@ export function EvolveSettings({ t, api }: EvolveSettingsProps): ReactElement {
   const groups: Array<{ kind: 'skill' | 'plugin'; rows: Row[] }> = [
     { kind: 'skill', rows: [
       { check: 'check.format', checked: true },
-      { check: 'check.cases', checked: false },
+      { check: 'check.cases', checked: skill.cases, patch: cases => ({ gate: { skill: { cases } } }) },
       { check: 'check.approval', checked: skill.approval, patch: approval => ({ gate: { skill: { approval } } }) },
     ] },
     { kind: 'plugin', rows: [

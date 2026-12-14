@@ -2,7 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { ChangeRecord, Kind } from '../model.ts'
-import type { EvolveApi, EvolveStore, ObjectSummary, ReviewState } from './api.ts'
+import type { Adoptable, EvolveApi, EvolveStore, ObjectSummary, ReviewState, Signal } from './api.ts'
 import type { Translate } from './locales.ts'
 import { RecordCard, recordState, recordTime } from './RecordCard.tsx'
 
@@ -38,12 +38,24 @@ function ObjectHistory({ object, focus, t, api, store, back }: {
     return () => { active = false }
   }, [api, object.kind, object.id, stamp])
 
-  const togglePause = () => {
+  const [signals, setSignals] = useState<Signal[]>([])
+  const [problem, setProblem] = useState('')
+  const [removing, setRemoving] = useState<'release' | 'delete'>()
+  const strong = object.signals?.strong ?? 0
+  useEffect(() => {
+    let active = true
+    api.signals(object.kind, object.id).then((result) => { if (active) setSignals(result.signals) }, () => undefined)
+    return () => { active = false }
+  }, [api, object.kind, object.id, strong])
+
+  const act = (action: () => Promise<unknown>, done?: () => void) => {
     setBusy(true)
-    api.pause(object.kind, object.id, !object.paused)
-      .catch((reason: unknown) => { setError(reason instanceof Error ? reason.message : String(reason)) })
+    setError(undefined)
+    action().then(done, (reason: unknown) => { setError(reason instanceof Error ? reason.message : String(reason)) })
       .finally(() => { setBusy(false); void store.refresh() })
   }
+  const togglePause = () => { act(() => api.pause(object.kind, object.id, !object.paused)) }
+  const summary = object.signals
   return (
     <>
       <div className="dsh-evolve-bar">
@@ -56,14 +68,96 @@ function ObjectHistory({ object, focus, t, api, store, back }: {
         {object.packageVersion === undefined ? '' : ` · ${object.packageVersion}`}
         {object.paused ? ` · ${t('object.paused')}` : ''}
       </p>
+      {object.health !== undefined && object.health.state !== 'ok' && (
+        <p className="dsh-evolve-hint" data-health={object.health.state}>
+          {`${t(`health.${object.health.state}`)} · ${t(`health.${object.health.state}.hint`)}`}
+          {object.health.detail !== undefined && <span className="dsh-evolve-error">{` ${object.health.detail}`}</span>}
+        </p>
+      )}
+      {summary !== undefined && (
+        <section data-evolve-signals>
+          <p className="dsh-evolve-meta">{t('signals.line', { version: summary.version, uses: summary.uses, stopped: summary.stopped, strong: summary.strong })}</p>
+          {summary.needsImprovement && <p className="dsh-evolve-hint">{`${t('signals.needs')} · ${t('signals.needs.hint', { count: summary.recentStrong })}`}</p>}
+          {summary.observation?.worse === true && (
+            <p className="dsh-evolve-hint">
+              {`${t('signals.worse')} · ${t('signals.worse.hint', {
+                version: summary.version, uses: summary.observation.uses, signals: summary.observation.signals,
+                previous: summary.observation.previous, before: summary.observation.previousSignals,
+              })}`}
+            </p>
+          )}
+          {signals.length > 0 && (
+            <details className="dsh-evolve-changes">
+              <summary>{`${t('signals.recent')} · ${String(signals.length)}`}</summary>
+              <ul className="dsh-evolve-signals">
+                {signals.map((signal, index) => (
+                  <li key={`${signal.time}/${String(index)}`}>
+                    <span className="dsh-evolve-meta">{`${t(`signals.type.${signal.type}`)} · ${t('version', { version: signal.version })} · ${recordTime(signal.time)}`}</span>
+                    {signal.detail !== undefined && <span>{signal.detail}</span>}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
+          {object.effective !== null && (
+            <div className="dsh-evolve-problem">
+              <input type="text" value={problem} maxLength={300} placeholder={t('problem.placeholder')} aria-label={t('problem.placeholder')}
+                onChange={(event) => { setProblem(event.target.value) }} />
+              <button type="button" disabled={busy || problem.trim() === ''} onClick={() => { act(() => api.problem(object.kind, object.id, problem.trim()), () => { setProblem('') }) }}>
+                {t('problem.submit')}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
       <h3>{t('section.history')}</h3>
-      {error !== undefined && <p className="dsh-evolve-error">{t('load.failed', { detail: error })}</p>}
+      {error !== undefined && <p className="dsh-evolve-error">{t('error.action', { detail: error })}</p>}
       {records === undefined && error === undefined && <p className="dsh-evolve-muted">{t('loading')}</p>}
       {(records ?? []).map(record => (
         <RecordCard key={record.id} record={record} title={object.title || object.id} open={record.id === focus}
           effective={object.effective} t={t} api={api} store={store} />
       ))}
+      <div className="dsh-evolve-actions" data-evolve-remove>
+        <button type="button" disabled={busy} aria-pressed={removing === 'release'} onClick={() => { setRemoving(removing === 'release' ? undefined : 'release') }}>{t('remove.release')}</button>
+        <button type="button" disabled={busy} aria-pressed={removing === 'delete'} onClick={() => { setRemoving(removing === 'delete' ? undefined : 'delete') }}>{t('remove.delete')}</button>
+      </div>
+      {removing !== undefined && (
+        <div className="dsh-evolve-return">
+          <p className="dsh-evolve-muted">{t(`remove.${removing}.confirm`)}</p>
+          <div className="dsh-evolve-actions">
+            <button type="button" data-kind="primary" disabled={busy} onClick={() => { act(() => api.remove(object.kind, object.id, removing), back) }}>{t('remove.confirm')}</button>
+            <button type="button" disabled={busy} onClick={() => { setRemoving(undefined) }}>{t('action.cancel')}</button>
+          </div>
+        </div>
+      )}
     </>
+  )
+}
+
+function AdoptSection({ adoptable, t, api, store }: { adoptable: Adoptable[] } & EvolvePanelProps): ReactElement {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const adopt = (id: string) => {
+    setBusy(true)
+    setError(undefined)
+    api.adopt(id, t('adopt.reason')).catch((reason: unknown) => { setError(reason instanceof Error ? reason.message : String(reason)) })
+      .finally(() => { setBusy(false); void store.refresh() })
+  }
+  return (
+    <section data-evolve-adopt>
+      <h3>{t('adopt.title')}</h3>
+      <p className="dsh-evolve-muted">{t('adopt.hint')}</p>
+      {error !== undefined && <p className="dsh-evolve-error">{t('error.action', { detail: error })}</p>}
+      <ul className="dsh-evolve-reviews">
+        {adoptable.map(skill => (
+          <li key={skill.id}>
+            <span className="dsh-evolve-name">{skill.id}</span>
+            <button type="button" disabled={busy} onClick={() => { adopt(skill.id) }}>{t('adopt.action')}</button>
+            <span className="dsh-evolve-meta">{skill.description}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -170,12 +264,16 @@ export function EvolvePanel({ t, api, store }: EvolvePanelProps): ReactElement {
                   {item.packageVersion === undefined ? '' : ` · ${item.packageVersion}`}
                   {item.paused ? ` · ${t('object.paused')}` : ''}
                 </span>
+                {item.health !== undefined && item.health.state !== 'ok' && <span className="dsh-evolve-tag" data-status="failed">{t(`health.${item.health.state}`)}</span>}
+                {item.signals?.needsImprovement === true && <span className="dsh-evolve-tag" data-status="pending">{t('signals.needs')}</span>}
+                {item.signals?.observation?.worse === true && <span className="dsh-evolve-tag" data-status="failed">{t('signals.worse')}</span>}
                 {item.pending > 0 && <span className="dsh-evolve-tag" data-status="pending">{t('status.pending')}</span>}
               </button>
             </li>
           ))}
         </ul>
       </section>
+      {state.adoptable.length > 0 && <AdoptSection adoptable={state.adoptable} t={t} api={api} store={store} />}
       {state.review !== undefined && state.config !== undefined && (
         <ReviewSection review={state.review} enabled={state.config.review.enabled} objects={state.objects} t={t} api={api} store={store} />
       )}

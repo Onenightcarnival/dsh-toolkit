@@ -2,6 +2,7 @@
  * Host: versioned skills and plugins the agent maintains itself.
  * Mounts the change ledger, the live skill provider, the agent tools and the local API.
  */
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -12,12 +13,18 @@ import type {} from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import { adoptable, readAdoptable } from './adopt.ts'
 import type { PluginHost } from './apply.ts'
+import { modelAsk } from './ask.ts'
 import { proposalSkill, registerCards, type ActionCardsService } from './cards.ts'
+import { runCases } from './cases.ts'
 import { Evolve } from './engine.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
-import { API, EvolveError, KINDS, type Kind } from './model.ts'
+import { API, EvolveError, KINDS, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
 import { mountReview } from './review-host.ts'
+import { signalFeed } from './signals-host.ts'
+import { SignalLog } from './signals.ts'
+import { ToolOwners } from './tool-owners.ts'
 import { registerSkillProvider } from './skills.ts'
 import { GUIDANCE, evolveTools } from './tools.ts'
 
@@ -29,30 +36,43 @@ export interface Config {
   home?: string
 }
 
-function defaultHome(): string {
+/** The host's home directory: `$DSH_HOME`, default `~/.dsh`. */
+function dshHome(): string {
   const home = process.env.DSH_HOME?.trim()
-  const resolved = home === '~' ? homedir() : home?.startsWith('~/') || home?.startsWith('~\\') ? join(homedir(), home.slice(2)) : home || join(homedir(), '.dsh')
-  return join(resolved, 'evolve')
+  return home === '~' ? homedir() : home?.startsWith('~/') || home?.startsWith('~\\') ? join(homedir(), home.slice(2)) : home || join(homedir(), '.dsh')
+}
+
+/** State of an installed managed plugin in the host. */
+export interface PluginHealth {
+  /** `incompatible`: the host refuses the package for its declared kernel version. `failed`: an entry did not start. */
+  state: 'ok' | 'incompatible' | 'failed'
+  detail?: string
 }
 
 /** The host's plugin manager, looked up per call so that the plugin also loads where none is offered. */
-function pluginHost(ctx: Context): PluginHost {
+function pluginHost(ctx: Context, owners: ToolOwners): PluginHost {
+  const idOf = (name: string) => name.slice(PLUGIN_SCOPE.length + 1)
   return {
     async install(spec, expected) {
       const manager = ctx.get('pluginManager')
       if (!manager) return { ok: false, detail: 'plugin management is unavailable in this host' }
-      const result = await manager.installBundle(spec, { expected })
+      const result = await owners.track(idOf(expected.name), () => manager.installBundle(spec, { expected }), outcome => outcome.application === 'applied')
       if (result.application === 'applied') return { ok: true }
       if (result.application === 'restart-required') return { ok: true, restartRequired: true }
       return { ok: false, detail: result.error?.diagnostic ?? result.error?.code ?? result.application }
     },
-    async remove(packageName) {
-      await ctx.get('pluginManager')?.removeBundle(packageName)
+    async remove(name) {
+      await ctx.get('pluginManager')?.removeBundle(name)
+      owners.forget(idOf(name))
     },
   }
 }
 
-const HTTP_STATUS: Record<string, number> = { missing: 404, state: 409, unchanged: 409, paused: 409 }
+const HTTP_STATUS: Record<string, number> = { missing: 404, state: 409, unchanged: 409, paused: 409, occupied: 409 }
+
+interface Inventory {
+  list(): Promise<{ entries: ReadonlyArray<{ entryId: unknown; fiberPhase: string | null; diagnostic?: string }> }>
+}
 
 /** The session controller surface this plugin uses. */
 interface SessionController {
@@ -79,7 +99,12 @@ export const apply = mountOnce('dsh-evolve', applyImpl)
 
 function applyImpl(ctx: Context, config: Config = {}): void {
   if (config.enabled === false) return
-  const home = config.home ?? defaultHome()
+  const home = config.home ?? join(dshHome(), 'evolve')
+  const userSkills = join(dshHome(), 'skills')
+  mkdirSync(home, { recursive: true })
+  const owners = new ToolOwners(home, () => {
+    try { return ctx.tools.getAll().map(tool => tool.name) } catch { return undefined }
+  })
   const invalidateSkills = registerSkillProvider(ctx, join(home, 'live', 'skills'))
 
   /** Runs waiting for a session's current turn to end. */
@@ -93,7 +118,7 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   /** Turn of each evolve tool call, by `<session>:<call>`; bounded, oldest dropped first. */
   const callTurns = new Map<string, number>()
   ctx.on('session/event', (session, event) => {
-    review.onEvent(session, event)
+    feed.onEvent(session, event)
     if (event.type === 'turn/end') flush(String(session.id))
     if (event.type !== 'tool/call' || !event.data.name.startsWith('evolve_')) return
     callTurns.set(`${String(session.id)}:${String(event.data.callId)}`, event.data.turn)
@@ -102,8 +127,13 @@ function applyImpl(ctx: Context, config: Config = {}): void {
 
   const evolve = Evolve.open({
     home,
-    host: pluginHost(ctx),
+    host: pluginHost(ctx, owners),
     skillsChanged: invalidateSkills,
+    userSkills,
+    cases: (files, previous) => {
+      const ask = modelAsk(ctx)
+      return ask ? runCases(files, previous, ask) : Promise.resolve({ check: 'cases', outcome: 'failed', detail: 'no model is available to run the cases' })
+    },
     afterTurn: (source, run) => {
       const sessionId = source.slice('session:'.length)
       waiting.set(sessionId, [...waiting.get(sessionId) ?? [], run])
@@ -117,10 +147,57 @@ function applyImpl(ctx: Context, config: Config = {}): void {
     void evolve.then(store => store.resumeScheduled()).catch((error: unknown) => ctx.logger.warn('evolve: resuming scheduled changes failed: %o', error))
   })
 
-  const review = mountReview(ctx, home, evolve)
+  const signals = new SignalLog(home)
+  let opened: Evolve | undefined
+  void evolve.then((store) => { opened = store }, () => undefined)
+  const feed = signalFeed({ signals, store: () => opened, toolOwner: tool => owners.owner(tool) })
+  const review = mountReview(ctx, home, evolve, signals)
+  /** Managed objects with the signals of their effective version. */
+  const objects = async (store: Evolve) => {
+    const states = await pluginHealth(store)
+    return store.list().map(object => ({
+      ...object,
+      ...(object.effective === null ? {} : { signals: signals.summary(object.kind, object.id, object.effective, object.previous ?? undefined) }),
+      ...(object.kind === 'plugin' && states[object.id] ? { health: states[object.id] } : {}),
+    }))
+  }
+  const candidates = (store: Evolve) => adoptable(userSkills, new Set(store.list().filter(object => object.kind === 'skill').map(object => object.id)))
+  /** How the host carries each effective managed plugin; read at most every twenty seconds. */
+  let health: { at: number; value: Record<string, PluginHealth> } = { at: 0, value: {} }
+  const pluginHealth = async (store: Evolve): Promise<Record<string, PluginHealth>> => {
+    const manager = ctx.get('pluginManager')
+    if (!manager || Date.now() - health.at < 20000) return health.value
+    const value: Record<string, PluginHealth> = {}
+    try {
+      const plugins = store.list().filter(object => object.kind === 'plugin' && object.effective !== null)
+      const bundles = plugins.length === 0 ? [] : await manager.listBundles({ names: plugins.map(object => packageName(object.id)) })
+      const entries = plugins.length === 0 ? [] : (await (ctx as unknown as { get(name: 'pluginInventory'): Inventory | undefined }).get('pluginInventory')?.list())?.entries ?? []
+      for (const object of plugins) {
+        const bundle = bundles.find(candidate => candidate.name === packageName(object.id))
+        if (!bundle) continue
+        const failed = bundle.rows.map(row => entries.find(entry => entry.entryId === row.entryId)).find(entry => entry?.fiberPhase === 'failed')
+        value[object.id] = bundle.error?.code === 'incompatible-version'
+          ? { state: 'incompatible', ...(bundle.error.diagnostic ? { detail: bundle.error.diagnostic } : {}) }
+          : failed ? { state: 'failed', ...(failed.diagnostic ? { detail: failed.diagnostic } : {}) } : { state: 'ok' }
+      }
+    } catch (error) {
+      ctx.logger.warn('evolve: plugin states were not read: %o', error)
+    }
+    health = { at: Date.now(), value }
+    return value
+  }
+  /** Edits made by hand to live skills are recorded when the state is read, at most once every few seconds. */
+  let reconciled = 0
+  const reconcile = async (store: Evolve): Promise<void> => {
+    if (Date.now() - reconciled < 5000) return
+    reconciled = Date.now()
+    await store.reconcile().catch((error: unknown) => { ctx.logger.warn('evolve: manual edits were not recorded: %o', error) })
+  }
 
   const tools = evolveTools(evolve, {
     actor: exec => review.actor(exec.agent?.session),
+    signals,
+    health: store => pluginHealth(store),
     cwd: async exec => exec.agent ? ctx.get('workingDirectory')?.ensure(exec.agent, exec.signal) : undefined,
     turn: exec => callTurns.get(`${String(exec.agent?.session.id)}:${String(exec.callId)}`),
   })
@@ -155,7 +232,12 @@ function applyImpl(ctx: Context, config: Config = {}): void {
       const store = await evolve
       if (req.method === 'GET') {
         const query = new URL(req.url ?? '/', 'http://localhost').searchParams
-        const diff = query.get('diff'), object = query.get('object'), session = query.get('session')
+        const diff = query.get('diff'), object = query.get('object'), session = query.get('session'), signalsOf = query.get('signals')
+        if (signalsOf !== null) {
+          const [kind, id] = signalsOf.split('/')
+          if (!KINDS.includes(kind as Kind) || !id) return writeJson(res, 400, { error: 'invalid' })
+          return writeJson(res, 200, { signals: signals.signals(kind as Kind, id) })
+        }
         if (session !== null) return writeJson(res, 200, { records: store.bySource(`session:${session}`) })
         if (diff !== null) return writeJson(res, 200, { record: store.record(diff), files: await store.diff(diff) })
         if (object !== null) {
@@ -163,7 +245,8 @@ function applyImpl(ctx: Context, config: Config = {}): void {
           if (!KINDS.includes(kind as Kind) || !id) return writeJson(res, 400, { error: 'invalid' })
           return writeJson(res, 200, { records: store.history(kind as Kind, id) })
         }
-        return writeJson(res, 200, { objects: store.list(), pending: store.pending(), config: store.config, review: await review.state() })
+        await reconcile(store)
+        return writeJson(res, 200, { objects: await objects(store), pending: store.pending(), config: store.config, review: await review.state(), adoptable: candidates(store) })
       }
       if (req.method !== 'POST') return writeJson(res, 405, { error: 'method' })
       const body = await readJsonBody(req)
@@ -174,7 +257,28 @@ function applyImpl(ctx: Context, config: Config = {}): void {
         case 'rollback': return writeJson(res, 200, { record: await store.rollback({
           kind: body.kind as Kind, id: String(body.id), version: Number(body.version), actor: 'user', source: 'ui',
         }) })
-        case 'pause': store.setPaused(body.kind as Kind, String(body.id), body.paused === true); return writeJson(res, 200, { objects: store.list() })
+        case 'pause': store.setPaused(body.kind as Kind, String(body.id), body.paused === true); return writeJson(res, 200, { objects: await objects(store) })
+        case 'remove': {
+          if (body.mode !== 'release' && body.mode !== 'delete') return writeJson(res, 400, { error: 'invalid' })
+          await store.remove(body.kind as Kind, String(body.id), body.mode)
+          return writeJson(res, 200, { objects: await objects(store) })
+        }
+        case 'adopt': {
+          // A skill of the user's own directory moves under management: its content becomes a version, the original is removed.
+          const id = String(body.id)
+          const source = candidates(store).some(candidate => candidate.id === id) ? readAdoptable(userSkills, id) : undefined
+          if (!source || typeof body.reason !== 'string' || body.reason.trim() === '') return writeJson(res, 400, { error: 'invalid' })
+          const record = await store.submit({ kind: 'skill', id, files: source.files, reason: body.reason, actor: 'user', source: 'ui' })
+          if (record.status === 'effective') source.remove()
+          return writeJson(res, 200, { record })
+        }
+        case 'problem': {
+          const text = typeof body.text === 'string' ? body.text.trim() : ''
+          const target = store.list().find(object => object.kind === body.kind && object.id === body.id)
+          if (text === '' || !target || target.effective === null) return writeJson(res, 400, { error: 'invalid' })
+          signals.signal({ kind: target.kind, id: target.id, version: target.effective, type: 'problem', detail: text })
+          return writeJson(res, 200, { objects: await objects(store) })
+        }
         case 'config': {
           const saved = store.setConfig(body.config)
           await review.sync().catch((error: unknown) => { ctx.logger.warn('evolve: the review task was not updated: %o', error) })

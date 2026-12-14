@@ -5,6 +5,7 @@ import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { Evolve } from './engine.ts'
 import { EvolveError, ID_PATTERN, KINDS, SKILL_TEMPLATE_DESCRIPTION, fail, packageName, type Actor, type ChangeRecord, type Files, type Kind } from './model.ts'
 import { readDirectory, writeDirectory } from './pack.ts'
+import type { SignalLog, SignalSummary } from './signals.ts'
 
 /** Kernel line the plugin template declares; follows the toolkit's own `engines.dsh`. */
 const ENGINE = '>=0.3.0-rc.1'
@@ -16,6 +17,18 @@ export interface ToolOptions {
   actor?: (exec: ToolRunContext) => Actor
   /** Turn the call belongs to, when the host knows it. */
   turn?: (exec: ToolRunContext) => number | undefined
+  /** Signals of managed objects; absent, listings carry none. */
+  signals?: SignalLog
+  /** How the host carries each effective managed plugin, by id. */
+  health?: (evolve: Evolve) => Promise<Record<string, { state: string; detail?: string }>>
+}
+
+/** What a listing says about an object's signals. */
+function signalBrief(summary: SignalSummary) {
+  return {
+    uses: summary.uses, stopped: summary.stopped, strong: summary.strong, needsImprovement: summary.needsImprovement,
+    ...(summary.observation?.worse ? { worseThanVersion: summary.observation.previous } : {}),
+  }
 }
 
 const output = { schema: { type: 'string' as const }, render: (_args: unknown, value: string) => [{ type: 'text' as const, text: value }] }
@@ -97,10 +110,22 @@ export function evolveTools(source: Evolve | Promise<Evolve>, options: ToolOptio
 
   return [defineTool({
     name: 'evolve_list',
-    description: 'List managed skills and plugins with their effective version, number of versions, pending changes and pause state.',
+    description: 'List managed skills and plugins with their effective version, number of versions, pending changes, pause state and signals: uses, turns the user stopped, strong signals, and whether the object needs improvement. A plugin the host does not load carries `host` with the reason; `incompatible` means its engines.dsh no longer admits the running kernel.',
     parameters: {},
     output,
-    execute: () => run(evolve => ({ objects: evolve.list(), gate: evolve.config.gate })),
+    execute: () => run(async (evolve) => {
+      const health = await options.health?.(evolve) ?? {}
+      return {
+        objects: evolve.list().map(object => ({
+          ...object,
+          ...(object.kind === 'plugin' && health[object.id] && health[object.id]?.state !== 'ok' ? { host: health[object.id] } : {}),
+          ...(options.signals && object.effective !== null
+            ? { signals: signalBrief(options.signals.summary(object.kind, object.id, object.effective, object.previous ?? undefined)) }
+            : {}),
+        })),
+        gate: evolve.config.gate,
+      }
+    }),
   }), defineTool({
     name: 'evolve_checkout',
     description: 'Write a working copy of a managed object into dir. An existing object yields its effective version; an unknown id yields a starting template for a new object. Edit the files with the normal file tools, then call evolve_submit.',
@@ -158,6 +183,17 @@ export function evolveTools(source: Evolve | Promise<Evolve>, options: ToolOptio
       return { total: records.length, records: records.slice(0, limit).map(brief) }
     }),
   }), defineTool({
+    name: 'evolve_signals',
+    description: 'Read the signals of one managed object under its effective version: uses, turns the user stopped, and the latest strong signals with their details (failed tool calls, problems the user noted, answers marked bad).',
+    parameters: { kind: kindParameter, id: idParameter },
+    output,
+    execute: args => run((evolve) => {
+      const { kind, id } = target(args)
+      const object = evolve.list().find(candidate => candidate.kind === kind && candidate.id === id) ?? fail('missing', `${kind}/${id}`)
+      if (!options.signals || object.effective === null) return { version: object.effective, uses: 0, signals: [] }
+      return { ...options.signals.summary(kind, id, object.effective, object.previous ?? undefined), signals: options.signals.signals(kind, id) }
+    }),
+  }), defineTool({
     name: 'evolve_rollback',
     description: 'Propose making a historical version of a managed object effective again. It goes through the same gate as a change.',
     parameters: {
@@ -185,6 +221,7 @@ export const GUIDANCE = [
   'A skill change takes effect at once. A plugin change takes effect when the turn ends, and by default waits for the user\'s approval first; tell the user it is waiting instead of resubmitting.',
   'Bump the plugin\'s package.json version on every source change. Never edit the live copies of managed objects directly, and never install a managed plugin through other tools.',
   'Change only what the evidence supports, one concern per change. A wish about the current answer alone, such as a shorter reply this time, is not a reason to change a managed object; change it when the object was wrong or the user says the correction holds from now on.',
+  'An object evolve_list marks as needing improvement has gathered strong signals: read evolve_signals and its history before deciding what to change.',
   'Do not create a new managed object without the user asking for it or accepting a proposal.',
   'To propose a new managed object, or a change too large or uncertain to make on your own, load the skill evolve-proposals when it is listed.',
 ].join(' ')

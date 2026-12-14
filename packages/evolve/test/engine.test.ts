@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
@@ -236,6 +236,65 @@ test('a store opened over the same home waits for the closing store and applies 
   assert.deepEqual(await last.resumeScheduled(), [])
 })
 
+test('an edit made by hand to a live skill becomes a version attributed to the user', async (t) => {
+  const { home, evolve, submit, live } = await fixture(t)
+  await submit('skill', 'invoice-check', skill('invoice-check', 'Step one.'))
+  assert.deepEqual(await evolve.reconcile(), [])
+  const path = join(home, 'live', 'skills', 'invoice-check', 'SKILL.md')
+  writeFileSync(path, `${live('invoice-check')}Step two, by hand.\n`)
+  const [manual] = await evolve.reconcile()
+  assert.deepEqual([manual?.actor, manual?.source, manual?.status, manual?.base, manual?.version], ['user', 'manual', 'effective', 1, 2])
+  assert.equal(evolve.list()[0]?.effective, 2)
+  assert.match(new TextDecoder().decode((await evolve.checkout('skill', 'invoice-check'))?.files.get('SKILL.md')?.content), /by hand/)
+  assert.deepEqual(await evolve.reconcile(), [])
+  // A broken edit is not recorded; a submission records pending manual edits first and builds on them.
+  writeFileSync(path, 'no frontmatter\n')
+  assert.deepEqual(await evolve.reconcile(), [])
+  writeFileSync(path, `${new TextDecoder().decode((await evolve.checkout('skill', 'invoice-check'))?.files.get('SKILL.md')?.content)}Step three, by hand.\n`)
+  const next = await submit('skill', 'invoice-check', skill('invoice-check', 'Rewritten.'))
+  assert.deepEqual([next.base, next.version], [3, 4])
+  // The user rolls back to the hand-made version like to any other.
+  assert.equal((await evolve.rollback({ kind: 'skill', id: 'invoice-check', version: 2, actor: 'user', source: 'ui' })).status, 'effective')
+  assert.match(live('invoice-check'), /Step two, by hand/)
+})
+
+test('the user releases or deletes an object; a later submission brings it back with its history', async (t) => {
+  const userSkills = mkdtempSync(join(tmpdir(), 'evolve-user-skills-'))
+  t.after(() => rmSync(userSkills, { recursive: true, force: true }))
+  const { home, evolve, host, submit, open } = await fixture(t, { userSkills })
+  await submit('skill', 'invoice-check', skill('invoice-check', 'Step one.'))
+  evolve.setConfig({ gate: { skill: { approval: true } } })
+  const waiting = await submit('skill', 'invoice-check', skill('invoice-check', 'Step two.'))
+  assert.equal(waiting.status, 'pending')
+
+  await evolve.remove('skill', 'invoice-check', 'release')
+  assert.match(readFileSync(join(userSkills, 'invoice-check', 'SKILL.md'), 'utf8'), /Step one/)
+  assert.equal(existsSync(join(home, 'live', 'skills', 'invoice-check')), false)
+  assert.deepEqual(evolve.list(), [])
+  assert.equal(evolve.record(waiting.id).status, 'rejected')
+  assert.equal(await evolve.approve(waiting.id).catch(code), 'state')
+  assert.equal(await evolve.remove('skill', 'invoice-check', 'delete').catch(code), 'missing')
+  assert.deepEqual((await open()).list(), [])
+
+  // Back under management: the numbering continues, nothing is effective until the change applies.
+  evolve.setConfig({ gate: { skill: { approval: false } } })
+  const back = await submit('skill', 'invoice-check', skill('invoice-check', 'Step three.'))
+  assert.deepEqual([back.status, back.base, back.version], ['effective', null, 2])
+  // The released copy still exists, so releasing again is refused; deleting removes the live skill.
+  assert.equal(await evolve.remove('skill', 'invoice-check', 'release').catch(code), 'occupied')
+  await evolve.remove('skill', 'invoice-check', 'delete')
+  assert.equal(existsSync(join(home, 'live', 'skills', 'invoice-check')), false)
+
+  evolve.setConfig({ gate: { plugin: { approval: false } } })
+  await submit('plugin', 'counter', plugin('counter', '1.0.0'))
+  await evolve.remove('plugin', 'counter', 'release')
+  assert.deepEqual(host.removed, [])
+  await evolve.submit({ kind: 'plugin', id: 'counter', files: plugin('counter', '1.0.1'), reason: 'Again.', actor: 'user', source: 'ui' })
+  await evolve.remove('plugin', 'counter', 'delete')
+  assert.deepEqual(host.removed, ['@dsh-evolve/counter'])
+  assert.deepEqual(evolve.list(), [])
+})
+
 test('install scripts and scheduled-review policy force approval even when the gate switch is off', async (t) => {
   const { evolve, submit } = await fixture(t)
   evolve.setConfig({ gate: { plugin: { approval: false } } })
@@ -261,6 +320,28 @@ test('the package check script decides the gate and can be switched off', async 
   const skipped = await submit('plugin', 'weekly-report', plugin('weekly-report', '1.0.1', { scripts: { check: 'exit 3' } }))
   assert.deepEqual(skipped.gate.map(c => c.check), ['format'])
   assert.equal(skipped.status, 'effective')
+})
+
+test('with the cases check on, a skill change runs it against the content in effect and a failure rejects the change', async (t) => {
+  const seen: (string | undefined)[] = []
+  const { evolve, submit, live } = await fixture(t, {
+    cases: (files, previous) => {
+      seen.push(previous && new TextDecoder().decode(previous.get('SKILL.md')?.content))
+      const body = new TextDecoder().decode(files.get('SKILL.md')?.content)
+      return Promise.resolve(body.includes('worse') ? { check: 'cases', outcome: 'failed', detail: 'new 0/1, previous 1/1' } : { check: 'cases', outcome: 'passed', detail: 'new 1/1' })
+    },
+  })
+  evolve.setConfig({ gate: { skill: { cases: true }, plugin: { cases: true, approval: false } } })
+  const first = await submit('skill', 'invoice-check', skill('invoice-check', 'Step one.'))
+  assert.deepEqual([first.status, first.gate.map(check => `${check.check}:${check.outcome}`)], ['effective', ['format:passed', 'cases:passed']])
+  const worse = await submit('skill', 'invoice-check', skill('invoice-check', 'A worse step.'))
+  assert.deepEqual([worse.status, worse.gate.at(-1)?.detail], ['rejected', 'new 0/1, previous 1/1'])
+  assert.match(live('invoice-check'), /Step one/)
+  assert.equal(seen[0], undefined)
+  assert.match(seen[1] ?? '', /Step one/)
+  // Plugins have no cases.
+  const plug = await submit('plugin', 'counter', plugin('counter', '1.0.0'))
+  assert.deepEqual(plug.gate.find(check => check.check === 'cases'), { check: 'cases', outcome: 'skipped', detail: 'cases apply to skills' })
 })
 
 test('configuration merges partial input, ignores wrong types and persists', async (t) => {

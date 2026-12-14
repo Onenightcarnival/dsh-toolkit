@@ -70,6 +70,8 @@ export interface ManagedObject {
   /** Version in use; null before the first change takes effect. */
   effective: number | null
   paused: boolean
+  /** Set once the user took the object out of management: `released` left its content in use, `deleted` removed it. */
+  removed?: 'released' | 'deleted'
 }
 
 export interface GateConfig {
