@@ -7,7 +7,7 @@ DSH Web 右侧栏的独立插件。宿主按需启动无头 Chromium，每个会
 适用版本为 DSH Web 0.3.0-rc.1。在安装包目录执行以下命令，随后在右侧栏打开「浏览器工作区」。
 
 ```sh
-dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.0.tgz
+dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.1.tgz
 dsh web
 ```
 
