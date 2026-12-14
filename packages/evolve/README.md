@@ -19,7 +19,7 @@ An `id` consists of lowercase letters, digits and hyphens; a skill's `id` equals
 |---|---|
 | `evolve_list` | Lists managed objects, effective versions, pending change counts and the gate configuration |
 | `evolve_checkout` | Writes the effective version into an empty directory inside the session working directory; an unknown `id` yields the template of a new object |
-| `evolve_submit` | Records the directory as one change and runs the gate; the whole directory becomes the new content |
+| `evolve_submit` | Records the directory as one change and runs the gate; the whole directory becomes the new content; the directory is deleted once the change is in effect or scheduled |
 | `evolve_history` | Reads the change records of one object, newest first |
 | `evolve_rollback` | Proposes making a historical version effective again; goes through the gate |
 

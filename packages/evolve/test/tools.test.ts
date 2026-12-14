@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ToolRunContext } from '@deepseek-ai/dsh-tools'
@@ -34,7 +34,9 @@ test('checkout of an unknown id writes a template; submit records it and the nex
     .replace(/^description: .*$/m, 'description: Check invoices against the expense sheet.')
     .replace('1. \n', '1. Strip thousands separators before comparing amounts.\n'))
   const submitted = await run('evolve_submit', { kind: 'skill', id: 'invoice-check', dir, reason: 'Amounts with separators were not handled.', title: 'Invoice check' })
-  assert.deepEqual([submitted.ok, submitted.status, submitted.version], [true, 'effective', 1])
+  assert.deepEqual([submitted.ok, submitted.status, submitted.version, submitted.workingCopy], [true, 'effective', 1, 'removed'])
+  // The rejected attempt kept the working copy; the recorded one removed it.
+  assert.equal(existsSync(dir), false)
   assert.match(submitted.next, /in effect/)
   assert.equal(evolve.history('skill', 'invoice-check')[0]!.source, 'session:session-test')
   const listed = await run('evolve_list')

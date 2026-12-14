@@ -1,5 +1,5 @@
 /** Agent tools over the change ledger: list, check out, submit, history, roll back. */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { Evolve } from './engine.ts'
@@ -123,7 +123,7 @@ export function evolveTools(source: Evolve | Promise<Evolve>, options: ToolOptio
     }),
   }), defineTool({
     name: 'evolve_submit',
-    description: 'Record the directory as one change to a managed object and run it through the gate. The whole directory becomes the new content. A skill needs SKILL.md with frontmatter name equal to id and a description. A plugin needs package.json with name "@dsh-evolve/<id>", a version greater than the effective one, engines.dsh and dsh.bundle.patch.',
+    description: 'Record the directory as one change to a managed object and run it through the gate. The whole directory becomes the new content, and the directory is deleted once the change is in effect or scheduled. A skill needs SKILL.md with frontmatter name equal to id and a description. A plugin needs package.json with name "@dsh-evolve/<id>", a version greater than the effective one, engines.dsh and dsh.bundle.patch.',
     parameters: {
       kind: kindParameter, id: idParameter,
       dir: { type: 'string', required: true, description: 'The working copy; a relative path resolves against the working directory.' },
@@ -134,12 +134,16 @@ export function evolveTools(source: Evolve | Promise<Evolve>, options: ToolOptio
     execute: (args, exec) => run(async (evolve) => {
       const { kind, id } = target(args)
       if (typeof args.reason !== 'string') fail('invalid', 'reason')
-      const files = readDirectory(await directory(args.dir, exec))
+      const dir = await directory(args.dir, exec)
+      const files = readDirectory(dir)
       const record = await evolve.submit({
         kind, id, files, reason: args.reason, title: typeof args.title === 'string' ? args.title : undefined,
         actor: options.actor?.(exec) ?? 'agent', source: `session:${exec.agent?.session.id ?? 'unknown'}`, turn: options.turn?.(exec),
       })
-      return { ...brief(record), next: outcome[record.status] }
+      // A recorded change no longer needs its working copy; one that waits or was rejected may still be edited.
+      const removed = (record.status === 'effective' || record.status === 'scheduled') && await options.cwd?.(exec) !== undefined
+      if (removed) rmSync(dir, { recursive: true, force: true })
+      return { ...brief(record), ...(removed ? { workingCopy: 'removed' } : {}), next: outcome[record.status] }
     }),
   }), defineTool({
     name: 'evolve_history',
@@ -180,6 +184,7 @@ export const GUIDANCE = [
   'When a managed skill or plugin was wrong or incomplete for the task at hand, or the user corrected how it works, change it yourself: evolve_checkout a working copy into a new directory inside the working directory, edit it with the normal file tools, then evolve_submit with the reason.',
   'A skill change takes effect at once. A plugin change takes effect when the turn ends, and by default waits for the user\'s approval first; tell the user it is waiting instead of resubmitting.',
   'Bump the plugin\'s package.json version on every source change. Never edit the live copies of managed objects directly, and never install a managed plugin through other tools.',
-  'Change only what the evidence supports, one concern per change. Do not create a new managed object without the user asking for it or accepting a proposal.',
+  'Change only what the evidence supports, one concern per change. A wish about the current answer alone, such as a shorter reply this time, is not a reason to change a managed object; change it when the object was wrong or the user says the correction holds from now on.',
+  'Do not create a new managed object without the user asking for it or accepting a proposal.',
   'To propose a new managed object, or a change too large or uncertain to make on your own, load the skill evolve-proposals when it is listed.',
 ].join(' ')

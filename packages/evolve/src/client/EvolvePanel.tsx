@@ -67,7 +67,7 @@ function ObjectHistory({ object, focus, t, api, store, back }: {
   )
 }
 
-function ReviewSection({ review, enabled, t, api, store }: { review: ReviewState; enabled: boolean } & EvolvePanelProps): ReactElement {
+function ReviewSection({ review, enabled, objects, t, api, store }: { review: ReviewState; enabled: boolean; objects: ObjectSummary[] } & EvolvePanelProps): ReactElement {
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ text: string; error: boolean }>()
   const run = () => {
@@ -98,7 +98,7 @@ function ReviewSection({ review, enabled, t, api, store }: { review: ReviewState
             <span className="dsh-evolve-meta">{`${recordTime(entry.time)} · ${t('review.line', { uses: entry.uses, changes: entry.records.length })}`}</span>
             {entry.records.map(record => (
               <button key={record.id} type="button" onClick={() => { store.focus(record.id) }}>
-                {`${record.object} · ${t(recordState(record, undefined).key)}`}
+                {`${titleOf(objects, record.kind, record.object)} · ${t(recordState(record, objects.find(object => object.kind === record.kind && object.id === record.object)?.effective).key)}`}
               </button>
             ))}
           </li>
@@ -177,7 +177,7 @@ export function EvolvePanel({ t, api, store }: EvolvePanelProps): ReactElement {
         </ul>
       </section>
       {state.review !== undefined && state.config !== undefined && (
-        <ReviewSection review={state.review} enabled={state.config.review.enabled} t={t} api={api} store={store} />
+        <ReviewSection review={state.review} enabled={state.config.review.enabled} objects={state.objects} t={t} api={api} store={store} />
       )}
       {gate !== undefined && (
         <p className="dsh-evolve-muted">
