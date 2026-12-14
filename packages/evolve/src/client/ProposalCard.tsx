@@ -1,7 +1,7 @@
 /** Body of the two proposal cards: what is proposed, on what basis, and the actions open to the user. */
 import { useState } from 'react'
 import type { ComponentType, ReactElement, ReactNode } from 'react'
-import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import { CREATE_ACTION, parseDetails, START } from '../card-fields.ts'
 import type { EvolveKey, Translate } from './locales.ts'
 
@@ -49,7 +49,7 @@ export function ProposalCard({ proposal, decision, summary, fallback, Folded, ac
   return (
     <div className="dsh-evolve-card" data-phase={decision?.phase ?? 'open'}>
       <p className="dsh-evolve-card-object">
-        <span className="dsh-evolve-tag">{t(`kind.${kind}`)}</span>
+        <Tag tone="outline">{t(`kind.${kind}`)}</Tag>
         <code>{id}</code>
       </p>
       {summary}

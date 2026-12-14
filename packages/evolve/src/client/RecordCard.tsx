@@ -1,19 +1,25 @@
 /** One change record: what changed, who submitted it, the gate results, the differences and the actions open to the user. */
 import { useState } from 'react'
 import type { ReactElement } from 'react'
-import type { ChangeRecord } from '../model.ts'
+import { Button, Tag, type TagTone } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ChangeRecord, CheckResult } from '../model.ts'
 import type { EvolveApi, EvolveStore } from './api.ts'
 import { Diff } from './Diff.tsx'
+import { CheckIcon, ClockIcon, CrossIcon, PluginIcon, SkillIcon, SkipIcon } from './icons.tsx'
 import type { EvolveKey, Translate } from './locales.ts'
 
 export interface RecordCardProps {
   readonly record: ChangeRecord
-  /** Display name of the record's object. */
+  /** Display name of the record's object; shown by the card layout. */
   readonly title: string
+  /** `card` stands on its own; `step` is one entry of an object's version history. */
+  readonly layout?: 'card' | 'step'
   /** Whether the differences start expanded. */
   readonly open?: boolean
   /** Version in effect for the record's object; marks the record that produced it. */
   readonly effective?: number | null
+  /** The host runs the version in effect only after it restarts. */
+  readonly restart?: boolean
   readonly t: Translate
   readonly api: EvolveApi
   readonly store: EvolveStore
@@ -24,16 +30,30 @@ export function recordTime(time: string): string {
   return Number.isNaN(date.getTime()) ? time : date.toLocaleString([], { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
 }
 
+const TONES: Record<string, TagTone> = {
+  'pending': 'warning', 'scheduled': 'info', 'effective': 'success', 'restart': 'warning',
+  'superseded': 'outline', 'done': 'outline', 'rejected': 'neutral', 'rolled-back': 'neutral', 'failed': 'danger',
+}
+
+/** A record's state as the surfaces show it. */
+export interface RecordState {
+  key: EvolveKey
+  /** State name the entry is marked with. */
+  state: string
+  tone: TagTone
+}
+
 /**
  * The state shown for a record.
  * @param effective - version in effect for the record's object; undefined while unknown.
- * @returns the copy key and the state it colours as.
+ * @param restart - the host runs the version in effect only after it restarts.
  */
-export function recordState(record: ChangeRecord, effective: number | null | undefined): { key: EvolveKey; tone: string } {
-  if (record.status !== 'effective') return { key: `status.${record.status}`, tone: record.status }
-  if (record.type === 'rollback') return { key: 'status.done', tone: 'done' }
-  if (effective === undefined || record.version === effective) return { key: 'status.effective', tone: 'effective' }
-  return { key: 'status.superseded', tone: 'superseded' }
+export function recordState(record: ChangeRecord, effective: number | null | undefined, restart = false): RecordState {
+  const of = (state: string): RecordState => ({ key: `status.${state}` as EvolveKey, state, tone: TONES[state] ?? 'outline' })
+  if (record.status !== 'effective') return of(record.status)
+  if (record.type === 'rollback') return of('done')
+  if (effective === undefined || record.version === effective) return of(restart ? 'restart' : 'effective')
+  return of('superseded')
 }
 
 /** The version step a record stands for. */
@@ -43,7 +63,31 @@ export function versionText(record: ChangeRecord, t: Translate): string {
   return record.base === null ? t('version', { version: record.version }) : t('version.next', { from: record.base, to: record.version })
 }
 
-export function RecordCard({ record, title, open = false, effective, t, api, store }: RecordCardProps): ReactElement {
+/** Who submitted a record and when. */
+export function recordOrigin(record: ChangeRecord, t: Translate): string {
+  return `${t(record.source === 'host' ? 'actor.host' : `actor.${record.actor}`)} · ${recordTime(record.time)}`
+}
+
+const OUTCOME_ICONS = { passed: CheckIcon, failed: CrossIcon, waiting: ClockIcon, skipped: SkipIcon }
+
+function Gate({ checks, t }: { checks: CheckResult[]; t: Translate }): ReactElement {
+  return (
+    <ul className="dsh-evolve-gate">
+      {checks.map((check) => {
+        const Mark = OUTCOME_ICONS[check.outcome]
+        return (
+          <li key={check.check} data-outcome={check.outcome} title={check.detail ?? t(`outcome.${check.outcome}`)}>
+            <Mark />
+            <span>{t(`check.${check.check}`)}</span>
+            <span className="dsh-evolve-sr">{t(`outcome.${check.outcome}`)}</span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+export function RecordCard({ record, title, layout = 'card', open = false, effective, restart = false, t, api, store }: RecordCardProps): ReactElement {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [returning, setReturning] = useState(false)
@@ -58,48 +102,24 @@ export function RecordCard({ record, title, open = false, effective, t, api, sto
       (reason: unknown) => { setError(reason instanceof Error ? reason.message : String(reason)) },
     ).finally(() => { setBusy(false); void store.refresh() })
   }
-  const state = recordState(record, effective)
+  const state = recordState(record, effective, restart)
   const canRollback = record.status !== 'pending' && record.status !== 'scheduled' && record.version !== null
     && record.type === 'change' && effective !== undefined && effective !== null && record.version !== effective
   const { version } = record
+  const failures = record.gate.filter(check => check.outcome === 'failed' && check.detail && check.detail !== record.error)
 
-  return (
-    <article className="dsh-evolve-record" data-status={record.status} data-record={record.id}>
-      <header>
-        <span className="dsh-evolve-name">{title}</span>
-        <span className="dsh-evolve-tag">{t(`kind.${record.kind}`)}</span>
-        <span className="dsh-evolve-tag" data-status={state.tone}>{t(state.key)}</span>
-      </header>
-      <p className="dsh-evolve-meta">
-        {versionText(record, t)}
-        {record.packageVersion === undefined ? '' : ` · ${record.packageVersion}`}
-        {` · ${t(record.source === 'host' ? 'actor.host' : `actor.${record.actor}`)} · ${recordTime(record.time)}`}
-      </p>
+  // A pending change keeps its decision next to its summary; the differences open below it.
+  const body = (
+    <>
       {record.reason !== '' && <p className="dsh-evolve-reason">{record.reason}</p>}
-      {record.gate.length > 0 && (
-        <ul className="dsh-evolve-gate">
-          {record.gate.map(check => (
-            <li key={check.check} data-outcome={check.outcome} title={check.detail}>
-              {`${t(`check.${check.check}`)} · ${t(`outcome.${check.outcome}`)}`}
-            </li>
-          ))}
-        </ul>
-      )}
+      {record.gate.length > 0 && <Gate checks={record.gate} t={t} />}
       {record.error !== undefined && record.error !== '' && <p className="dsh-evolve-error">{record.error}</p>}
-      {record.gate.filter(check => check.outcome === 'failed' && check.detail && check.detail !== record.error).map(check => (
-        <p key={check.check} className="dsh-evolve-error">{check.detail}</p>
-      ))}
-      {record.type === 'change' && (
-        <details className="dsh-evolve-changes" open={expanded} onToggle={(event) => { setExpanded(event.currentTarget.open) }}>
-          <summary>{t('action.view')}</summary>
-          {expanded && <Diff record={record.id} t={t} api={api} />}
-        </details>
-      )}
+      {failures.map(check => <p key={check.check} className="dsh-evolve-error">{check.detail}</p>)}
       {record.status === 'pending' && !returning && (
         <div className="dsh-evolve-actions">
-          <button type="button" data-kind="primary" disabled={busy} onClick={() => { run(() => api.approve(record.id)) }}>{t('action.approve')}</button>
-          <button type="button" disabled={busy} onClick={() => { setReturning(true) }}>{t('action.return')}</button>
-          <button type="button" disabled={busy} onClick={() => { run(() => api.reject(record.id, '')) }}>{t('action.reject')}</button>
+          <Button variant="primary" size="sm" disabled={busy} data-action="approve" onClick={() => { run(() => api.approve(record.id)) }}>{t('action.approve')}</Button>
+          <Button variant="outline" size="sm" disabled={busy} data-action="return" onClick={() => { setReturning(true) }}>{t('action.return')}</Button>
+          <Button variant="ghost" size="sm" disabled={busy} data-action="reject" onClick={() => { run(() => api.reject(record.id, '')) }}>{t('action.reject')}</Button>
         </div>
       )}
       {record.status === 'pending' && returning && (
@@ -107,19 +127,59 @@ export function RecordCard({ record, title, open = false, effective, t, api, sto
           <textarea value={note} rows={3} placeholder={t('action.return.placeholder')} aria-label={t('action.return.placeholder')}
             onChange={(event) => { setNote(event.target.value) }} />
           <div className="dsh-evolve-actions">
-            <button type="button" data-kind="primary" disabled={busy || note.trim() === ''} onClick={() => { run(() => api.reject(record.id, note.trim())) }}>
+            <Button variant="primary" size="sm" disabled={busy || note.trim() === ''} data-action="return-submit" onClick={() => { run(() => api.reject(record.id, note.trim())) }}>
               {t('action.return.submit')}
-            </button>
-            <button type="button" disabled={busy} onClick={() => { setReturning(false) }}>{t('action.cancel')}</button>
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setReturning(false) }}>{t('action.cancel')}</Button>
           </div>
         </div>
       )}
+      {record.type === 'change' && (
+        <details className="dsh-evolve-changes" open={expanded} onToggle={(event) => { setExpanded(event.currentTarget.open) }}>
+          <summary>{t('action.view')}</summary>
+          {expanded && <Diff record={record.id} t={t} api={api} />}
+        </details>
+      )}
       {canRollback && version !== null && (
         <div className="dsh-evolve-actions">
-          <button type="button" disabled={busy} onClick={() => { run(() => api.rollback(record.kind, record.object, version)) }}>{t('action.rollback')}</button>
+          <Button variant="outline" size="sm" disabled={busy} data-action="rollback" onClick={() => { run(() => api.rollback(record.kind, record.object, version)) }}>{t('action.rollback')}</Button>
         </div>
       )}
       {error !== undefined && <p className="dsh-evolve-error" role="alert">{t('error.action', { detail: error })}</p>}
+    </>
+  )
+
+  if (layout === 'step') {
+    return (
+      <li className="dsh-evolve-step" data-state={state.state} data-type={record.type} data-record={record.id}>
+        <span className="dsh-evolve-dot" aria-hidden="true" />
+        <div className="dsh-evolve-step-body">
+          <div className="dsh-evolve-step-head">
+            <span className="dsh-evolve-step-title">{versionText(record, t)}</span>
+            {record.packageVersion !== undefined && record.type === 'change' && <span className="dsh-evolve-code">{record.packageVersion}</span>}
+            <Tag tone={state.tone} className="dsh-evolve-state">{t(state.key)}</Tag>
+          </div>
+          <span className="dsh-evolve-sub">{recordOrigin(record, t)}</span>
+          {body}
+        </div>
+      </li>
+    )
+  }
+  return (
+    <article className="dsh-evolve-record" data-state={state.state} data-record={record.id}>
+      <header>
+        <span className="dsh-evolve-glyph" data-kind={record.kind}>{record.kind === 'skill' ? <SkillIcon /> : <PluginIcon />}</span>
+        <div className="dsh-evolve-headline">
+          <span className="dsh-evolve-name">{title}</span>
+          <span className="dsh-evolve-sub">
+            {versionText(record, t)}
+            {record.packageVersion === undefined ? '' : ` · ${record.packageVersion}`}
+            {` · ${recordOrigin(record, t)}`}
+          </span>
+        </div>
+        <Tag tone={state.tone} className="dsh-evolve-state">{t(state.key)}</Tag>
+      </header>
+      {body}
     </article>
   )
 }

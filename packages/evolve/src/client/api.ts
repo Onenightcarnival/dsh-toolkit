@@ -17,8 +17,23 @@ export interface ReviewState {
 
 import type { Signal, SignalSummary } from '../signals.ts'
 
-/** A managed object with the signals of its effective version. */
-export type ObjectSummary = StoredObject & { signals?: SignalSummary; health?: { state: 'ok' | 'incompatible' | 'failed'; detail?: string } }
+/** A managed object with the signals of its effective version and, for a plugin, how the host carries it. */
+export type ObjectSummary = StoredObject & {
+  signals?: SignalSummary
+  health?: { state: 'ok' | 'incompatible' | 'failed'; detail?: string }
+  /** Revision of the client half the host publishes for the plugin. */
+  client?: string
+}
+
+/** What this page runs of the client halves the host publishes. */
+export interface PageModules {
+  /** Revision of a package's client half as this page runs it; undefined when the page runs none. */
+  revision(name: string): string | undefined
+  /** Why this page could not load a package's client half; undefined when it loaded. */
+  failure(name: string): string | undefined
+  /** Load the page again. */
+  reload(): void
+}
 
 /** A skill of the user's own directory that can be brought under management. */
 export interface Adoptable {

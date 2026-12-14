@@ -1,26 +1,42 @@
 /** Settings section of Evolve: the gate of each object kind, the scheduled review, personalized pages and the usage record. */
 import { useEffect, useState } from 'react'
-import type { ReactElement } from 'react'
+import type { ReactElement, ReactNode } from 'react'
+import { SegmentedControl, Switch, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { Config } from '../model.ts'
 import type { EvolveApi, ReviewState } from './api.ts'
-import type { EvolveKey, Translate } from './locales.ts'
+import type { Translate } from './locales.ts'
 
 export interface EvolveSettingsProps {
   readonly t: Translate
   readonly api: Pick<EvolveApi, 'state' | 'config'>
 }
 
-interface Row {
-  check: EvolveKey
-  checked: boolean
-  /** Absent for a check that cannot be switched. */
-  patch?: (value: boolean) => unknown
-}
-
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7] as const
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+/** One setting: its name and note on the left, its control on the right. */
+function Setting({ label, hint, disabled = false, children }: { label: string; hint?: string; disabled?: boolean; children: ReactNode }): ReactElement {
+  return (
+    <div className="dsh-evolve-setting" data-disabled={disabled}>
+      <div className="dsh-evolve-setting-text">
+        <span>{label}</span>
+        {hint !== undefined && <span className="dsh-evolve-sub">{hint}</span>}
+      </div>
+      <div className="dsh-evolve-setting-controls">{children}</div>
+    </div>
+  )
+}
+
+function Group({ title, name, children }: { title: string; name: string; children: ReactNode }): ReactElement {
+  return (
+    <div className="dsh-evolve-group" data-group={name}>
+      <h4>{title}</h4>
+      <div className="dsh-evolve-group-card">{children}</div>
+    </div>
+  )
 }
 
 export function EvolveSettings({ t, api }: EvolveSettingsProps): ReactElement {
@@ -42,7 +58,7 @@ export function EvolveSettings({ t, api }: EvolveSettingsProps): ReactElement {
     return (
       <section className="dsh-evolve-settings">
         <h3>{t('settings.title')}</h3>
-        <p className="dsh-evolve-muted" role="status">{note ?? t('loading')}</p>
+        <p className={note === undefined ? 'dsh-evolve-sub' : 'dsh-evolve-error'} role="status">{note ?? t('loading')}</p>
       </section>
     )
   }
@@ -55,84 +71,69 @@ export function EvolveSettings({ t, api }: EvolveSettingsProps): ReactElement {
       (error: unknown) => { setNote(t('settings.save.failed', { detail: message(error) })) },
     ).finally(() => { setSaving(false) })
   }
+  /** A switch bound to one setting; `name` identifies it to automation. */
+  const toggle = (name: string, label: string, checked: boolean, patch: (value: boolean) => unknown, disabled = false) => (
+    <span data-check={name}>
+      <Switch label={label} checked={checked} disabled={saving || disabled} onChange={(value) => { save(patch(value)) }} />
+    </span>
+  )
   const { skill, plugin } = config.gate
-  const groups: Array<{ kind: 'skill' | 'plugin'; rows: Row[] }> = [
-    { kind: 'skill', rows: [
-      { check: 'check.format', checked: true },
-      { check: 'check.cases', checked: skill.cases, patch: cases => ({ gate: { skill: { cases } } }) },
-      { check: 'check.approval', checked: skill.approval, patch: approval => ({ gate: { skill: { approval } } }) },
-    ] },
-    { kind: 'plugin', rows: [
-      { check: 'check.format', checked: true },
-      { check: 'check.packageCheck', checked: plugin.packageCheck, patch: packageCheck => ({ gate: { plugin: { packageCheck } } }) },
-      { check: 'check.cases', checked: false },
-      { check: 'check.approval', checked: plugin.approval, patch: approval => ({ gate: { plugin: { approval } } }) },
-    ] },
-  ]
+  const noReview = review?.available === false
 
   return (
     <section className="dsh-evolve-settings">
       <h3>{t('settings.title')}</h3>
-      <h4>{t('settings.gate')}</h4>
-      <p className="dsh-evolve-muted">{t('settings.gate.hint')}</p>
-      {groups.map(group => (
-        <fieldset key={group.kind} disabled={saving} data-kind={group.kind}>
-          <legend>{t(`kind.${group.kind}`)}</legend>
-          {group.rows.map(({ check, checked, patch }) => (
-            <label key={check}>
-              <input type="checkbox" checked={checked} disabled={patch === undefined} data-check={`${group.kind}.${check.slice('check.'.length)}`}
-                onChange={(event) => { if (patch !== undefined) save(patch(event.target.checked)) }} />
-              <span>{t(check)}</span>
-            </label>
-          ))}
-        </fieldset>
-      ))}
-      <p className="dsh-evolve-muted">{`${t('settings.cases.hint')} ${t('settings.scripts.hint')}`}</p>
-      <h4>{t('settings.review')}</h4>
-      <fieldset disabled={saving || review?.available === false} data-kind="review">
-        <label>
-          <input type="checkbox" checked={config.review.enabled} data-check="review.enabled" onChange={(event) => { save({ review: { enabled: event.target.checked } }) }} />
-          <span>{t('settings.review.enabled')}</span>
-        </label>
-        <label>
-          <span>{t('settings.review.weekday')}</span>
-          <select value={config.review.weekday} disabled={!config.review.enabled} onChange={(event) => { save({ review: { weekday: Number(event.target.value) } }) }}>
+      {note !== undefined && <p className="dsh-evolve-error" role="alert">{note}</p>}
+
+      <Group title={t('settings.gate.skill')} name="skill">
+        <Setting label={t('check.format')} hint={t('settings.format.skill.hint')}><Tag tone="neutral">{t('settings.always')}</Tag></Setting>
+        <Setting label={t('check.cases')} hint={t('settings.cases.hint')}>
+          {toggle('skill.cases', t('check.cases'), skill.cases, cases => ({ gate: { skill: { cases } } }))}
+        </Setting>
+        <Setting label={t('check.approval')} hint={t('settings.approval.hint')}>
+          {toggle('skill.approval', t('check.approval'), skill.approval, approval => ({ gate: { skill: { approval } } }))}
+        </Setting>
+      </Group>
+
+      <Group title={t('settings.gate.plugin')} name="plugin">
+        <Setting label={t('check.format')} hint={t('settings.format.plugin.hint')}><Tag tone="neutral">{t('settings.always')}</Tag></Setting>
+        <Setting label={t('check.packageCheck')} hint={t('settings.packageCheck.hint')}>
+          {toggle('plugin.packageCheck', t('check.packageCheck'), plugin.packageCheck, packageCheck => ({ gate: { plugin: { packageCheck } } }))}
+        </Setting>
+        <Setting label={t('check.approval')} hint={t('settings.scripts.hint')}>
+          {toggle('plugin.approval', t('check.approval'), plugin.approval, approval => ({ gate: { plugin: { approval } } }))}
+        </Setting>
+      </Group>
+
+      <Group title={t('settings.review')} name="review">
+        <Setting label={t('settings.review.enabled')} hint={t(noReview ? 'review.unavailable' : 'settings.review.hint')} disabled={noReview}>
+          {toggle('review.enabled', t('settings.review.enabled'), config.review.enabled, enabled => ({ review: { enabled } }), noReview)}
+        </Setting>
+        <Setting label={t('settings.review.when')} disabled={noReview || !config.review.enabled}>
+          <select value={config.review.weekday} aria-label={t('settings.review.weekday')} disabled={saving || noReview || !config.review.enabled}
+            onChange={(event) => { save({ review: { weekday: Number(event.target.value) } }) }}>
             {WEEKDAYS.map(day => <option key={day} value={day}>{t(`weekday.${day}`)}</option>)}
           </select>
-        </label>
-        <label>
-          <span>{t('settings.review.time')}</span>
-          <input type="time" value={config.review.time} disabled={!config.review.enabled}
+          <input type="time" value={config.review.time} aria-label={t('settings.review.time')} disabled={saving || noReview || !config.review.enabled}
             onChange={(event) => { if (event.target.value !== '') save({ review: { time: event.target.value } }) }} />
-        </label>
-      </fieldset>
-      <p className="dsh-evolve-muted">{t(review?.available === false ? 'review.unavailable' : 'settings.review.hint')}</p>
-      <h4>{t('settings.scheduled')}</h4>
-      <fieldset disabled={saving} data-kind="scheduled">
-        {(['gate', 'approval'] as const).map(value => (
-          <label key={value}>
-            <input type="radio" name="dsh-evolve-scheduled" checked={config.scheduledChanges === value} onChange={() => { save({ scheduledChanges: value }) }} />
-            <span>{t(`settings.scheduled.${value}`)}</span>
-          </label>
-        ))}
-      </fieldset>
-      <h4>{t('settings.pages')}</h4>
-      <fieldset disabled={saving} data-kind="pages">
-        <label>
-          <input type="checkbox" checked={config.pages} data-check="pages" onChange={(event) => { save({ pages: event.target.checked }) }} />
-          <span>{t('settings.pages.enabled')}</span>
-        </label>
-      </fieldset>
-      <p className="dsh-evolve-muted">{t('settings.pages.hint')}</p>
-      <h4>{t('settings.signals')}</h4>
-      <fieldset disabled={saving} data-kind="signals">
-        <label>
-          <input type="checkbox" checked={config.signals} data-check="signals" onChange={(event) => { save({ signals: event.target.checked }) }} />
-          <span>{t('settings.signals.enabled')}</span>
-        </label>
-      </fieldset>
-      <p className="dsh-evolve-muted">{t('settings.signals.hint')}</p>
-      {note !== undefined && <p className="dsh-evolve-error" role="alert">{note}</p>}
+        </Setting>
+        <Setting label={t('settings.scheduled')}>
+          <SegmentedControl id="dsh-evolve-scheduled" label={t('settings.scheduled')} value={config.scheduledChanges} disabled={saving}
+            onChange={(value) => { save({ scheduledChanges: value }) }} options={[
+              { value: 'gate', label: t('settings.scheduled.gate') },
+              { value: 'approval', label: t('settings.scheduled.approval') },
+            ]} />
+        </Setting>
+      </Group>
+
+      <Group title={t('settings.scope')} name="scope">
+        <Setting label={t('settings.pages')} hint={t('settings.pages.hint')}>
+          {toggle('pages', t('settings.pages'), config.pages, pages => ({ pages }))}
+        </Setting>
+        <Setting label={t('settings.signals')} hint={t('settings.signals.hint')}>
+          {toggle('signals', t('settings.signals'), config.signals, signals => ({ signals }))}
+        </Setting>
+      </Group>
     </section>
   )
 }

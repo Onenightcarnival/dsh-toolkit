@@ -40,7 +40,7 @@ test('a review run covers the time since the previous run and is recorded once p
   const first = log.begin('r1', new Date('2026-12-07T09:00:00.000Z'), () => 4)
   assert.deepEqual(first, { session: 'r1', time: '2026-12-07T09:00:00.000Z', until: '2026-12-07T09:00:00.000Z', uses: 4 })
   assert.deepEqual(log.begin('r1', new Date('2026-12-07T09:05:00.000Z'), () => 99), first)
-  const second = new ReviewLog(home).begin('r2', new Date('2026-12-14T09:00:00.000Z'), (since) => { assert.equal(since, first.until); return 1 })
+  const second = new ReviewLog(home).begin('r2', new Date('2099-12-14T09:00:00.000Z'), (since) => { assert.equal(since, first.until); return 1 })
   assert.equal(second.since, first.until)
   assert.deepEqual(log.runs().map(run => run.session), ['r1', 'r2'])
 })
@@ -86,7 +86,8 @@ test('the review tools report uses per object and read only turns the usage reco
   usage.use('skill', 'invoice-check', 1, 's1', 2)
   usage.turnEnded('s1', 2, true)
   const log = new ReviewLog(home)
-  const tools = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: () => Promise.resolve(EVENTS), now: () => new Date('2026-12-14T09:00:00.000Z') })
+  // The review clock is later than every record the test creates, whenever the test runs.
+  const tools = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: () => Promise.resolve(EVENTS), now: () => new Date('2099-12-14T09:00:00.000Z') })
   const context = { callId: 'c', agent: { session: { id: 'review-1' } } } as unknown as ToolRunContext
   const run = async (name: string, args: unknown = {}) => JSON.parse(await tools.find(tool => tool.name === name)!.execute(args, context) as string)
 
@@ -103,9 +104,9 @@ test('the review tools report uses per object and read only turns the usage reco
   assert.equal((await run('evolve_review_session', { session: 'other', turn: 1 })).error.code, 'missing')
 
   // The next review starts where this one ended and finds nothing new.
-  const next = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: undefined, now: () => new Date('2026-12-21T09:00:00.000Z') })
+  const next = reviewTools({ evolve: Promise.resolve(evolve), signals: usage, log, readSession: undefined, now: () => new Date('2099-12-21T09:00:00.000Z') })
   const later = JSON.parse(await next[0]!.execute({}, { callId: 'c', agent: { session: { id: 'review-2' } } } as unknown as ToolRunContext) as string)
-  assert.deepEqual([later.since, later.uses, later.objects[0].changes.length], ['2026-12-14T09:00:00.000Z', 0, 0])
+  assert.deepEqual([later.since, later.uses, later.objects[0].changes.length], ['2099-12-14T09:00:00.000Z', 0, 0])
   assert.match(later.next, /No managed object was used/)
   assert.equal(JSON.parse(await next[1]!.execute({ session: 's1', turn: 2 }, context) as string).error.code, 'unavailable')
 })

@@ -28,13 +28,16 @@ interface FakeHost extends PluginHost {
   installs: { spec: string; expected: { name: string; version: string } }[]
   removed: string[]
   next: ApplyResult[]
+  /** Outcomes of the next checks of what the host serves. */
+  served: ('live' | 'restart')[]
 }
 
 function fakeHost(): FakeHost {
   const host: FakeHost = {
-    installs: [], removed: [], next: [],
+    installs: [], removed: [], next: [], served: [],
     install: (spec, expected) => { host.installs.push({ spec, expected }); return Promise.resolve(host.next.shift() ?? { ok: true }) },
     remove: (name) => { host.removed.push(name); return Promise.resolve() },
+    settle: () => Promise.resolve(host.served.shift() ?? 'live'),
   }
   return host
 }
@@ -324,19 +327,21 @@ test('a package the host installed is taken under management under its own name 
   assert.deepEqual([changed.status, changed.version], ['effective', 2])
   assert.deepEqual(host.installs.map(install => install.expected), [{ name, version: '1.0.1' }])
 
-  // A version with a client half replaces the installed package in two steps, and so does leaving such a version.
+  // A change of version replaces the installed package in two steps.
   const withClient = (version: string): Files => {
     const files = new Map(page(version))
     files.set('package.json', utf8(JSON.stringify({ name, version, engines: { dsh: '*' }, dsh: { bundle: { patch: './cordis.patch.yml' }, client: { platform: 'web' } } })))
     return files
   }
-  assert.deepEqual(host.removed, [])
+  assert.deepEqual(host.removed, [name])
+  host.removed.length = 0
   await evolve.submit({ kind: 'plugin', id: 'view-abc', files: withClient('1.0.2'), reason: 'Add the page.', actor: 'agent', source: 'ui' })
   await evolve.submit({ kind: 'plugin', id: 'view-abc', files: page('1.0.3'), reason: 'Drop the page.', actor: 'agent', source: 'ui' })
   assert.deepEqual(host.removed, [name, name])
   host.removed.length = 0
   await evolve.rollback({ kind: 'plugin', id: 'view-abc', version: 2, actor: 'user', source: 'ui' })
-  assert.equal(host.removed.length, 0)
+  assert.deepEqual(host.removed, [name])
+  host.removed.length = 0
   const restored = await adopt(page('1.0.0'))
   assert.deepEqual([restored?.version, restored?.base], [5, 2])
 
@@ -430,4 +435,31 @@ test('the repository is readable by standard git', async (t) => {
   assert.match(git('show', 'refs/evolve/skill/invoice-check/v1:SKILL.md'), /Step one\./)
   assert.match(git('diff', '--stat', 'refs/evolve/skill/invoice-check/v1', 'refs/evolve/skill/invoice-check/v2'), /SKILL\.md/)
   assert.equal(git('fsck', '--no-dangling').trim(), '')
+})
+
+test('a plugin version the host accepted and does not serve yet waits for a restart', async (t) => {
+  const { evolve, host } = await fixture(t)
+  evolve.setConfig({ gate: { plugin: { approval: false } } })
+  const submit = (version: string) => evolve.submit({ kind: 'plugin', id: 'counter', files: plugin('counter', version), reason: 'Change the counter.', actor: 'agent', source: 'ui' })
+  const waiting = () => evolve.list()[0]?.restart
+
+  // The first version arrives on its own; later ones replace the installed package in two steps.
+  await submit('1.0.0')
+  assert.deepEqual([host.removed.length, waiting()], [0, undefined])
+  await submit('1.0.1')
+  assert.deepEqual([host.removed, waiting()], [['@dsh-evolve/counter'], undefined])
+
+  // The host still serves the earlier client half.
+  host.served.push('restart')
+  assert.equal((await submit('1.0.2')).status, 'effective')
+  assert.equal(waiting(), true)
+  await submit('1.0.3')
+  assert.equal(waiting(), undefined)
+  // The host reported the restart itself.
+  host.next.push({ ok: true, restartRequired: true })
+  await submit('1.0.4')
+  assert.equal(waiting(), true)
+  // A version the host serves ends the wait.
+  await evolve.rollback({ kind: 'plugin', id: 'counter', version: 1, actor: 'user', source: 'ui' })
+  assert.equal(waiting(), undefined)
 })

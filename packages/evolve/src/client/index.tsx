@@ -4,7 +4,7 @@
  */
 import type { ComponentType } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
-import { createStore, evolveApi } from './api.ts'
+import { createStore, evolveApi, type PageModules } from './api.ts'
 import { ChangeNotice } from './ChangeNotice.tsx'
 import { EvolveButton } from './EvolveButton.tsx'
 import { EvolvePanel } from './EvolvePanel.tsx'
@@ -52,6 +52,12 @@ interface Services {
   }
 }
 
+/** The page's module system, reduced to what comparing revisions needs. */
+interface ModuleSystem {
+  manifest: { modules: ReadonlyArray<{ id: string; rev: string }> }
+  entries: { state: { getSnapshot(): { failures: ReadonlyArray<{ id: string; message: string }> } } }
+}
+
 function injectStyles(): void {
   if (typeof document === 'undefined') return
   if (document.querySelector(`style[data-plugin-css="${STYLE_ID}"]`) !== null) return
@@ -78,6 +84,14 @@ export function apply(ctx: ClientContext): void {
     void evolveApi.config({ language }).catch(() => undefined).finally(() => { reporting = false })
   }), 'dsh-evolve: interface language')
 
+  // The page's own module table: which revision of each client half it runs, and which it could not load.
+  const modules = (ctx as unknown as { get(name: 'modules'): ModuleSystem | undefined }).get('modules')
+  const page: PageModules = {
+    revision: (name) => { try { return modules?.manifest.modules.find(row => row.id === name)?.rev } catch { return undefined } },
+    failure: (name) => { try { return modules?.entries.state.getSnapshot().failures.find(failure => failure.id === name)?.message } catch { return undefined } },
+    reload: () => { window.location.reload() },
+  }
+
   const openPanel = (sessionId: string): void => {
     try {
       services.sidebarRight.openTabIn(sessionId, PANEL_KIND)
@@ -95,7 +109,7 @@ export function apply(ctx: ClientContext): void {
     name: PANEL_SLOT,
     key: PANEL_ID,
     locale: NS,
-    inject: () => ({ api: evolveApi, store }),
+    inject: () => ({ api: evolveApi, store, page }),
   }, EvolvePanel as ComponentType<never>)), 'dsh-evolve: page')
 
   ctx.effect(() => services.slots.inject(INPUT_SLOT, () => {

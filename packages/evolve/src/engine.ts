@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Applier, type ApplyResult, type PluginHost } from './apply.ts'
-import { formatCheck, hasClientHalf, needsApproval, packageCheck, readManifest } from './gate.ts'
+import { formatCheck, needsApproval, packageCheck, readManifest } from './gate.ts'
 import {
   DEFAULT_CONFIG, ID_PATTERN, KINDS, fail, packageName,
   type Actor, type ChangeRecord, type CheckResult, type Config, type Files, type Kind, type ManagedObject, type ObjectVersion,
@@ -60,6 +60,8 @@ export interface ObjectSummary {
   versions: number
   pending: number
   paused: boolean
+  /** The host runs or serves the version in effect only after it restarts. */
+  restart?: true
 }
 
 export interface FileDiff {
@@ -118,6 +120,8 @@ function closing(): Map<string, Promise<void>> {
 export class Evolve {
   private readonly objects = new Map<string, ManagedObject>()
   private readonly records = new Map<string, ChangeRecord>()
+  /** Plugins whose version in effect the host loads at its next start; the set lasts as long as the process. */
+  private readonly awaitingRestart = new Set<string>()
   private queue: Promise<unknown> = Promise.resolve()
   private settings: Config
   readonly applier: Applier
@@ -249,6 +253,7 @@ export class Evolve {
       versions: object.versions.length,
       pending: [...this.records.values()].filter(r => r.kind === object.kind && r.object === object.id && r.status === 'pending').length,
       paused: object.paused,
+      ...(this.awaitingRestart.has(key(object.kind, object.id)) ? { restart: true as const } : {}),
     })).sort((a, b) => key(a.kind, a.id) < key(b.kind, b.id) ? -1 : 1)
   }
 
@@ -365,8 +370,10 @@ export class Evolve {
   private async apply(kind: Kind, id: string, commit: string, installed?: string): Promise<ApplyResult> {
     const files = await this.repo.read(commit)
     if (kind === 'skill') return this.applier.applySkill(id, files)
-    const replace = installed !== undefined && (hasClientHalf(files) || hasClientHalf(await this.repo.read(installed)))
-    return this.applier.applyPlugin(id, files, commit, this.packageOf(this.object(kind, id)), replace)
+    const result = await this.applier.applyPlugin(id, files, commit, this.packageOf(this.object(kind, id)), installed !== undefined)
+    if (result.ok && result.restartRequired) this.awaitingRestart.add(key(kind, id))
+    else this.awaitingRestart.delete(key(kind, id))
+    return result
   }
 
   /** Apply a record's content; on failure put the previous effective version back. */
@@ -397,7 +404,7 @@ export class Evolve {
     }
     await this.repo.setRef(headRef(record.kind, record.object), record.commit)
     this.saveObject(object)
-    return this.saveRecord({ ...record, status: 'effective', ...(result.restartRequired ? { error: 'restart required' } : {}) })
+    return this.saveRecord({ ...record, status: 'effective' })
   }
 
   /**

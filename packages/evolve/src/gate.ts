@@ -56,6 +56,14 @@ export function hasClientHalf(files: Files): boolean {
   return record(readManifest(files)?.dsh)?.client !== undefined
 }
 
+/** The bundle a plugin's content declares as its client half: the file its `./client` export names. */
+export function clientBundle(files: Files): Uint8Array | undefined {
+  if (!hasClientHalf(files)) return undefined
+  const target: unknown = record(readManifest(files)?.exports)?.['./client']
+  const path = typeof target === 'string' ? target : record(target)?.default
+  return typeof path === 'string' ? files.get(path.replace(/^\.\//, ''))?.content : undefined
+}
+
 /**
  * Structural check of a submitted content.
  * @param effectiveVersion - package version of the effective plugin version, when one exists.

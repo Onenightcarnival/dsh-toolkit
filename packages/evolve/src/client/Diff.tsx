@@ -1,6 +1,7 @@
 /** File differences of one change record, read on demand. */
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
+import { Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { EvolveApi, FileDiff } from './api.ts'
 import { hunks, lineDiff } from './diff.ts'
 import type { Translate } from './locales.ts'
@@ -12,9 +13,10 @@ export interface DiffProps {
 }
 
 const SIGN = { same: ' ', added: '+', removed: '-' } as const
+const CHANGE_TONES = { added: 'success', removed: 'danger', modified: 'neutral' } as const
 
 function FileBody({ file, t }: { file: FileDiff; t: Translate }): ReactElement {
-  if (file.before === undefined && file.after === undefined) return <p className="dsh-evolve-muted">{t('diff.opaque')}</p>
+  if (file.before === undefined && file.after === undefined) return <p className="dsh-evolve-sub">{t('diff.opaque')}</p>
   const groups = hunks(lineDiff(file.before ?? '', file.after ?? ''))
   return (
     <div className="dsh-evolve-hunks">
@@ -41,17 +43,16 @@ export function Diff({ record, t, api }: DiffProps): ReactElement {
     return () => { active = false }
   }, [api, record])
 
-  if (error !== undefined) return <p className="dsh-evolve-muted" data-error="true">{t('load.failed', { detail: error })}</p>
-  if (files === undefined) return <p className="dsh-evolve-muted">{t('loading')}</p>
-  if (files.length === 0) return <p className="dsh-evolve-muted">{t('diff.same')}</p>
+  if (error !== undefined) return <p className="dsh-evolve-error">{t('load.failed', { detail: error })}</p>
+  if (files === undefined) return <p className="dsh-evolve-sub">{t('loading')}</p>
+  if (files.length === 0) return <p className="dsh-evolve-sub">{t('diff.same')}</p>
   return (
     <div className="dsh-evolve-diff">
-      <p className="dsh-evolve-muted">{t('diff.title', { count: files.length })}</p>
       {files.map((file, index) => (
         <details key={file.path} className="dsh-evolve-file" open={index < 3}>
           <summary>
             <span className="dsh-evolve-path">{file.path}</span>
-            <span className="dsh-evolve-tag" data-change={file.change}>{t(`diff.${file.change}`)}</span>
+            <Tag tone={CHANGE_TONES[file.change]}>{t(`diff.${file.change}`)}</Tag>
           </summary>
           <FileBody file={file} t={t} />
         </details>

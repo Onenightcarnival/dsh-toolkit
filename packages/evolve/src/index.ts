@@ -2,7 +2,7 @@
  * Host: versioned skills and plugins the agent maintains itself.
  * Mounts the change ledger, the live skill provider, the agent tools and the local API.
  */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,6 +19,7 @@ import { modelAsk } from './ask.ts'
 import { proposalSkill, registerCards, type ActionCardsService } from './cards.ts'
 import { runCases } from './cases.ts'
 import { Evolve } from './engine.ts'
+import { clientBundle } from './gate.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { hookInstalls, type InstallHook } from './install-hook.ts'
 import { API, EvolveError, KINDS, PAGE_PREFIX, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
@@ -66,11 +67,45 @@ function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | 
       return { ok: false, detail: result.error?.diagnostic ?? result.error?.code ?? result.application }
     },
     async remove(name) {
-      const manager = ctx.get('pluginManager')
-      if (manager) await own(name, () => manager.removeBundle(name))
       owners.forget(idOf(name))
+      const manager = ctx.get('pluginManager')
+      if (!manager) return
+      // The host refuses a removal while an entry of the package is still stopping; it is asked again shortly after.
+      for (let attempt = 0; attempt < REMOVE_ATTEMPTS; attempt++) {
+        if (!(await manager.listBundles({ names: [name] })).some(bundle => bundle.name === name && bundle.installed)) return
+        const result = await own(name, () => manager.removeBundle(name))
+        if (result.application === 'applied' || result.application === 'restart-required') return
+        ctx.logger.warn('evolve: %s was not removed (%s)', name, result.error?.code ?? result.application)
+        await new Promise(resolve => setTimeout(resolve, 400))
+      }
+    },
+    async settle(name, files) {
+      const expected = clientBundle(files)
+      const modules = (ctx as unknown as { get(name: 'clientModules'): ClientModules | undefined }).get('clientModules')
+      // Without a client half, or in a host that serves no web client, nothing waits for a restart.
+      if (expected === undefined || !modules) return 'live'
+      modules.rebuilt(name)
+      const served = modules.artifactBaseline(name)?.path
+      if (served === undefined) return 'restart'
+      try {
+        return Buffer.from(expected).equals(readFileSync(served)) ? 'live' : 'restart'
+      } catch {
+        return 'restart'
+      }
     },
   }
+}
+
+const REMOVE_ATTEMPTS = 3
+
+/** The host's registry of client halves, reduced to what confirming a served version needs. */
+interface ClientModules {
+  /** Read the package's client bundle again and publish it when it changed. */
+  rebuilt(id: string): string | undefined
+  /** The file the host serves as the package's client half. */
+  artifactBaseline(id: string): { path: string } | undefined
+  /** The graph of client halves the host publishes to every page. */
+  graph(): { entries: ReadonlyArray<{ id: string; rev: string }> }
 }
 
 const HTTP_STATUS: Record<string, number> = { missing: 404, state: 409, unchanged: 409, paused: 409, occupied: 409 }
@@ -149,9 +184,9 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   evolve.catch((error: unknown) => ctx.logger.warn('evolve: store is unavailable: %o', error))
   // A reloaded plugin opens the store again after the transitions running here finish.
   ctx.effect(() => () => { void evolve.then((store) => { store.close() }, () => undefined) }, 'evolve: store')
-  /** Take an installed page of the kernel under management; a page the user released returns only on a new installation. */
   /** Take every installed page under management; defined while the plugin manager is available. */
   let scanPages: (() => Promise<void>) | undefined
+  /** Take an installed page of the kernel under management; a page the user released returns only on a new installation. */
   const adoptPage = async (name: string, spec: string, revive: boolean): Promise<void> => {
     const id = pageId(name)
     if (id === undefined) return
@@ -202,10 +237,16 @@ function applyImpl(ctx: Context, config: Config = {}): void {
   /** Managed objects with the signals of their effective version. */
   const objects = async (store: Evolve) => {
     const states = await pluginHealth(store)
+    // Revision of each client half the host publishes; a page compares it with the one it runs.
+    const revisions = new Map<string, string>()
+    try {
+      for (const row of (ctx as unknown as { get(name: 'clientModules'): ClientModules | undefined }).get('clientModules')?.graph().entries ?? []) revisions.set(row.id, row.rev)
+    } catch { /* the graph is being composed */ }
     return store.list().map(object => ({
       ...object,
       ...(object.effective === null ? {} : { signals: signals.summary(object.kind, object.id, object.effective, object.previous ?? undefined) }),
       ...(object.kind === 'plugin' && states[object.id] ? { health: states[object.id] } : {}),
+      ...(object.kind === 'plugin' && object.effective !== null && revisions.has(object.package ?? '') ? { client: revisions.get(object.package ?? '') } : {}),
     }))
   }
   const candidates = (store: Evolve) => adoptable(userSkills, new Set(store.list().filter(object => object.kind === 'skill').map(object => object.id)))

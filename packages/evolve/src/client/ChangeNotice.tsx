@@ -1,8 +1,10 @@
 /** Below a finished answer: the changes its turn submitted, each with its state and the way to its record. */
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
+import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChangeRecord } from '../model.ts'
 import type { EvolveApi, EvolveStore } from './api.ts'
+import { PluginIcon, SkillIcon } from './icons.tsx'
 import type { Translate } from './locales.ts'
 import { recordState, versionText } from './RecordCard.tsx'
 
@@ -27,7 +29,7 @@ function Row({ record, sessionId, t, api, store, openPanel }: { record: ChangeRe
   const { base } = record
   // Undo restores the version the change replaced, while the change is still the one in effect.
   const undoable = record.type === 'change' && record.status === 'effective' && base !== null && object?.effective === record.version
-  const state = recordState(record, object?.effective)
+  const state = recordState(record, object?.effective, object?.restart === true)
   const show = () => {
     store.focus(record.id)
     openPanel(sessionId)
@@ -42,12 +44,14 @@ function Row({ record, sessionId, t, api, store, openPanel }: { record: ChangeRe
   }
   return (
     <li data-status={record.status} data-record={record.id}>
+      <span className="dsh-evolve-glyph" data-kind={record.kind}>{record.kind === 'skill' ? <SkillIcon /> : <PluginIcon />}</span>
       <span className="dsh-evolve-name">{object?.title || record.object}</span>
-      <span className="dsh-evolve-tag">{t(`kind.${record.kind}`)}</span>
-      <span className="dsh-evolve-meta">{versionText(record, t)}</span>
-      <span className="dsh-evolve-tag" data-status={state.tone}>{t(state.key)}</span>
-      <button type="button" onClick={show}>{t(record.status === 'pending' ? 'action.review' : 'action.view')}</button>
-      {undoable && <button type="button" disabled={busy} onClick={undo}>{t('action.undo')}</button>}
+      <Tag tone={state.tone}>{t(state.key)}</Tag>
+      <span className="dsh-evolve-sub">{`${t(`kind.${record.kind}`)} · ${versionText(record, t)}`}</span>
+      <span className="dsh-evolve-actions">
+        {undoable && <Button variant="ghost" size="sm" disabled={busy} data-action="undo" onClick={undo}>{t('action.undo')}</Button>}
+        <Button variant={record.status === 'pending' ? 'outline' : 'ghost'} size="sm" data-action="show" onClick={show}>{t(record.status === 'pending' ? 'action.review' : 'action.view')}</Button>
+      </span>
       {error !== undefined && <span className="dsh-evolve-error" role="alert">{t('error.action', { detail: error })}</span>}
     </li>
   )

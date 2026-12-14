@@ -53,7 +53,10 @@ Checks run in order; a change takes effect after all of them pass.
 | `rolled-back` | Was effective until the user rolled back |
 
 - When a plugin installation fails or its entry does not activate, the previous effective version is installed again; a failed first version is removed.
-- When the version before or after a change carries a client half (`dsh.client`), the installed package is removed before the new version is installed: the kernel keeps serving the old client file until the entry is composed anew.
+- A change of version of an installed plugin removes the installed package before the new version is installed; when the kernel refuses the removal it is asked again after 0.4 seconds, 3 times in all, and the installation then goes over the package that stayed.
+- After the installation the kernel reads the package's client file (`dsh.client`) again, and the client file it serves is compared with the content of the version.
+- When the kernel reports that a restart is needed, or the client file it serves differs from the version, the object is marked "After restart"; the mark is kept in the process only and ends with a restart or with the next version that is served at once.
+- For a plugin with a client half, the page compares the revision of the client half it runs with the one the kernel publishes; a difference that lasts more than 5 seconds shows "Page not updated" and "Reload the page".
 - After a process restart or a reload of this plugin, changes left in `scheduled` take effect once plugin management is available.
 - When this plugin reloads, the new instance reads the data after the transitions in progress finish.
 
@@ -177,10 +180,11 @@ With `signals` on, signals are recorded on this device in `signals.jsonl`; each 
 | Place | Content |
 |---|---|
 | "Evolve" button in the conversation input | Opens the Evolve page in the session's right sidebar; shows the number of pending changes plus objects that do worse than before |
-| Evolve page in the right sidebar | Pending changes (gate results, differences, approve and apply / return for changes / reject), managed objects with their "Needs improvement", "Worse than before", "Needs adapting" and "Not loaded" marks, an object's signals and history, "Roll back to this version", pause, noting a problem, stop managing, delete, skills that can be managed, review runs and "Review now" |
+| Evolve page in the right sidebar · overview | Three figures (managed, pending, needs attention), pending changes (gate results, approve and apply / return for changes / reject, differences), the managed objects (filtered by skill / plugin) with their "Awaiting approval", "After restart", "Page not updated", "Needs adapting", "Not loaded", "Worse than before", "Needs improvement" and "Paused" marks, the scheduled review with its time and runs, "Review now", skills that can be brought in |
+| Evolve page in the right sidebar · object | The version in effect and its state, three figures (uses, stopped by user, strong signals), notes that need action, the "Versions" tab (records in order of time, with gate results, differences and "Roll back to this version"), the "Signals" tab (noting a problem, strong signals), "More actions" (pause, stop managing, delete) |
 | Change notice below an answer | Changes the turn submitted and their status; "View change" opens the record, "Undo" rolls back to the version before the change |
 | Proposal card below an answer | The object to create or improve, the description and the basis; "Create" or "Improve", "Not now" |
-| Evolve section in Settings | Gate switches for skills and plugins (including the cases check for skills), the scheduled review with its weekday and time, handling of changes from scheduled reviews, the switch for managing personalized pages, the usage record switch |
+| Evolve section in Settings | Four groups: the gate for skills, the gate for plugins, the scheduled review (switch, time, handling of changes from scheduled reviews), scope and records (personalized pages, usage record) |
 
 - "Return for changes" writes the note into the record; the Agent reads it with `evolve_history`.
 - "Undo" is offered only while the change is the effective version and an earlier version exists.
