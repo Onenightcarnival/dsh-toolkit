@@ -20,6 +20,7 @@ export const GLYPHS = {
   sliders: '<path d="M2.5 4.5h4M9.5 4.5h4M2.5 11.5h2M7.5 11.5h6" stroke-linecap="round"/><circle cx="8" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/>',
   wave: '<path d="M3 6.3v3.4M6.3 4v8M9.7 5.4v5.2M13 6.8v2.4" stroke-linecap="round"/>',
   call: '<path d="M2.5 4.2a1.7 1.7 0 0 1 1.7-1.7h7.6a1.7 1.7 0 0 1 1.7 1.7v5.1a1.7 1.7 0 0 1-1.7 1.7H7.6l-3 2.5V11h-.4a1.7 1.7 0 0 1-1.7-1.7z" stroke-linejoin="round"/><path d="M6 6v1.6M8 5.2v3.2M10 6v1.6" stroke-linecap="round"/>',
+  branch: '<circle cx="4.5" cy="3.6" r="1.6"/><circle cx="4.5" cy="12.4" r="1.6"/><circle cx="11.5" cy="5.8" r="1.6"/><path d="M4.5 5.2v5.6M11.5 7.4c0 2.3-2.6 2.1-5 2.9" stroke-linecap="round"/>',
 } as const
 
 /**
@@ -44,7 +45,7 @@ export function sectionIcon(paths: string): ComponentType<SectionIconProps> {
 }
 
 /** Section id → icon for every toolkit settings section. */
-export const SECTION_ICONS: Record<'otel' | 'configCenter' | 'voice' | 'livechat', ReadonlyArray<{ id: string; icon: ComponentType<SectionIconProps> }>> = {
+export const SECTION_ICONS: Record<'otel' | 'configCenter' | 'voice' | 'livechat' | 'evolve', ReadonlyArray<{ id: string; icon: ComponentType<SectionIconProps> }>> = {
   otel: [{ id: 'dsh-otel-settings', icon: sectionIcon(GLYPHS.gauge) }],
   configCenter: [
     { id: 'dsh-config-center-settings', icon: sectionIcon(GLYPHS.sliders) },
@@ -53,4 +54,5 @@ export const SECTION_ICONS: Record<'otel' | 'configCenter' | 'voice' | 'livechat
   ],
   voice: [{ id: 'dsh-voice-settings', icon: sectionIcon(GLYPHS.wave) }],
   livechat: [{ id: 'dsh-livechat-settings', icon: sectionIcon(GLYPHS.call) }],
+  evolve: [{ id: 'dsh-evolve-settings', icon: sectionIcon(GLYPHS.branch) }],
 }

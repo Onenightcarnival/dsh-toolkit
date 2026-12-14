@@ -18,6 +18,7 @@ import * as gateway from '../../gateway/src/index.ts'
 import * as html from '../../html/src/index.ts'
 import * as voice from '../../voice/src/index.ts'
 import * as livechat from '../../livechat/src/index.ts'
+import * as evolve from '../../evolve/src/index.ts'
 import otel from '../../otel/src/index.js'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from '../../config-center/src/http.ts'
 import { MODULES, MODULES_API, SIDEBAR_API, type Module, type ModuleMap } from './modules.ts'
@@ -40,9 +41,10 @@ export interface Config {
   html?: html.Config | false
   voice?: voice.Config | false
   livechat?: livechat.Config | false
+  evolve?: evolve.Config | false
 }
 
-const PLUGINS: Record<Module, unknown> = { memory, rdb, s3, http, otel, browser: bridge, browserWorkspace, subscriptions, configCenter, gateway, html, voice, livechat }
+const PLUGINS: Record<Module, unknown> = { memory, rdb, s3, http, otel, browser: bridge, browserWorkspace, subscriptions, configCenter, gateway, html, voice, livechat, evolve }
 
 export function apply(ctx: Context, config: Config = {}): void {
   const mounted = Object.fromEntries(MODULES.map(m => [m, config[m] !== false])) as ModuleMap

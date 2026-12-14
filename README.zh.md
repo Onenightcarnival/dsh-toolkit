@@ -19,7 +19,8 @@
 | [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.zh.md) | 语音模式：说话成为会话的下一条消息，回复逐句朗读，说话即可打断；语音识别与合成使用 OpenRouter | 会话输入框的语音按钮 |
 | [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 语音助手：在任意会话的右侧栏与 Gemini Live、Qwen-Omni-Realtime 或 OpenAI GPT Realtime 全双工语音通话，边听边说，可随时打断；通话中说出的任务交给该会话的智能体 | 会话输入框的「语音助手」按钮 |
-| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十三个插件的集成包 | 各模块对应入口 |
+| [`@onenightcarnival/dsh-evolve`](packages/evolve/README.zh.md) | 演进：智能体创建并修改自己的技能与插件；每次改动进入版本库，经门禁检查后生效，可查看差异、批准、拒绝与回滚 | 会话输入框的「演进」按钮 |
+| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十四个插件的集成包 | 各模块对应入口 |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.zh.md) | Chrome / Firefox MV3 扩展，与浏览器桥配对 | 浏览器侧边栏 |
 
 ## 运行时兼容性
@@ -47,8 +48,8 @@
 
 | 文件 | 用途 |
 |---|---|
-| `onenightcarnival-dsh-toolkit-<版本>.tgz` | 集成安装十三个插件 |
-| `onenightcarnival-dsh-rdb-<版本>.tgz` 等十三个 | 单独安装某一个插件 |
+| `onenightcarnival-dsh-toolkit-<版本>.tgz` | 集成安装十四个插件 |
+| `onenightcarnival-dsh-rdb-<版本>.tgz` 等十四个 | 单独安装某一个插件 |
 | `dsh-browser-extension-chrome-<版本>.zip` | Chrome 扩展，解压后以未打包扩展加载 |
 | `SHA256SUMS.txt` | 校验和 |
 
@@ -82,7 +83,7 @@ dsh web
 
 | 路径 | 职责 |
 |---|---|
-| `packages/{rdb,s3,http,otel,browser-bridge,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat}` | 十三个独立插件 |
+| `packages/{rdb,s3,http,otel,browser-bridge,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat,evolve}` | 十四个独立插件 |
 | `packages/toolkit` | 模块配置、宿主挂载、界面挂载与 typert 注册 |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 扩展 |
 | `benchmark` | 浏览器操作的 Playwright 对照评测 |
@@ -133,7 +134,7 @@ pnpm --filter dsh-browser-extension run build:firefox
 | 宿主依赖 | `@deepseek-ai/*` 由 dsh 提供；其余依赖按各包构建配置内联 |
 | 客户端内联库 | `@deepseek-ai/dsh-util-crypto` 与 `@deepseek-ai/dsh-util-workspace-path` 编译进客户端产物；引用它们的包在 devDependencies 中声明 |
 | 技能文件 | `scripts/build-plugin.mjs` 的 `markdownText` 将宿主构建中导入的 `.md` 作为文本载入 |
-| 集成包 | 直接编译十三个子包的源码；类型检查覆盖同一组源码 |
+| 集成包 | 直接编译十四个子包的源码；类型检查覆盖同一组源码 |
 | 类型检查范围 | 各包的 `typecheck` 覆盖 TypeScript 源码与 TypeScript 测试；browser-bridge 的测试使用 `tests/tsconfig.json` |
 | 下标访问 | 各包的 `tsconfig.json` 启用 `noUncheckedIndexedAccess`；下标与索引签名的读取结果包含 `undefined` |
 | 运行时版本 | `pnpm-workspace.yaml` 的 overrides 统一锁定 |

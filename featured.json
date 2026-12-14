@@ -169,6 +169,18 @@
       }
     },
     {
+      "id": "evolve",
+      "kind": "module",
+      "name": "@onenightcarnival/dsh-evolve",
+      "asset": "onenightcarnival-dsh-evolve",
+      "ext": "tgz",
+      "title": { "zh": "演进", "en": "Evolve" },
+      "description": {
+        "zh": "演进：智能体创建并修改自己的技能与插件；每次改动进入版本库，经门禁检查后生效，可查看差异、批准、拒绝与回滚。",
+        "en": "Evolve: the agent creates and changes its own skills and plugins. Every change enters a version store and takes effect after the gate; differences, approval, rejection and rollback are in the right sidebar."
+      }
+    },
+    {
       "id": "extension",
       "kind": "file",
       "name": "dsh-browser-extension",

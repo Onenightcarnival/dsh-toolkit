@@ -19,7 +19,8 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | [`@onenightcarnival/dsh-html`](packages/html/README.md) | HTML preview that quotes a picked element into the chat input, edits text, styles and `:root` variables in place with undo, and exports standalone HTML, ZIP and PDF; `html-*` skills for prototypes, slides and reports | Right sidebar, `.html` files |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.md) | Voice mode: speech becomes the next message of the session, the reply is spoken sentence by sentence, and speaking interrupts it; speech recognition and synthesis on OpenRouter | Voice button in the conversation input |
 | [`@onenightcarnival/dsh-livechat`](packages/livechat/README.md) | Voice assistant: a full-duplex voice call with Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar of any session. Speak to interrupt a reply; tasks said in the call go to the session's agent | "Voice assistant" button of the session input |
-| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all thirteen plugins | Each module's entry point |
+| [`@onenightcarnival/dsh-evolve`](packages/evolve/README.md) | Evolve: the agent creates and changes its own skills and plugins. Every change enters a version store and takes effect after the gate, with differences, approval, rejection and rollback | "Evolve" button in the conversation input |
+| [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.md) | Integrated package with all fourteen plugins | Each module's entry point |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.md) | Chrome / Firefox MV3 extension paired with the bridge | Browser side panel |
 
 ## Runtime compatibility
@@ -47,8 +48,8 @@ Every [release](https://github.com/Onenightcarnival/dsh-toolkit/releases) carrie
 
 | File | Purpose |
 |---|---|
-| `onenightcarnival-dsh-toolkit-<version>.tgz` | All thirteen plugins in one install |
-| `onenightcarnival-dsh-rdb-<version>.tgz` and the other twelve | One plugin on its own |
+| `onenightcarnival-dsh-toolkit-<version>.tgz` | All fourteen plugins in one install |
+| `onenightcarnival-dsh-rdb-<version>.tgz` and the other thirteen | One plugin on its own |
 | `dsh-browser-extension-chrome-<version>.zip` | Chrome extension, loaded unpacked |
 | `SHA256SUMS.txt` | Checksums |
 
@@ -82,7 +83,7 @@ Packages use the `@onenightcarnival/` scope from 0.5.0. Migration order: remove 
 
 | Path | Responsibility |
 |---|---|
-| `packages/{rdb,s3,http,otel,browser-bridge,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat}` | Thirteen standalone plugins |
+| `packages/{rdb,s3,http,otel,browser-bridge,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat,evolve}` | Fourteen standalone plugins |
 | `packages/toolkit` | Module configuration, host and UI mounting, typert registration |
 | `extensions/dsh-browser` | Chrome / Firefox MV3 extension |
 | `benchmark` | Playwright comparison benchmark |
@@ -133,7 +134,7 @@ The tool is oxlint; the rule set comes from [`.oxlintrc.json` of deepseek-ai/dee
 | Host dependencies | dsh provides `@deepseek-ai/*`; package build configurations select other dependencies for inlining |
 | Inlined client libraries | `@deepseek-ai/dsh-util-crypto` and `@deepseek-ai/dsh-util-workspace-path` compile into client bundles; each importing package lists them in devDependencies |
 | Bundled skill files | `markdownText` in `scripts/build-plugin.mjs` loads `.md` imports of a host build as text |
-| Integrated package | Bundles the thirteen packages' sources directly; typechecking covers the same sources |
+| Integrated package | Bundles the fourteen packages' sources directly; typechecking covers the same sources |
 | Typecheck scope | Each package's `typecheck` covers its TypeScript sources and TypeScript tests; browser-bridge tests use `tests/tsconfig.json` |
 | Indexed access | Each package's `tsconfig.json` enables `noUncheckedIndexedAccess`; index and index-signature reads include `undefined` |
 | Runtime versions | Pinned through `pnpm-workspace.yaml` overrides |

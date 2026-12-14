@@ -1,0 +1,4 @@
+# Web profile row: host half (exports ".") keeps the version store, the gate, the agent tools and /api/dsh-evolve; client half (exports "./client") mounts the Evolve page of the right sidebar, its entry, the change notice and the settings section.
+- insert:
+    - id: evolve
+      name: '@onenightcarnival/dsh-evolve'
