@@ -148,7 +148,7 @@ test('a plugin change waits for approval by default, then installs an immutable 
   assert.equal(approved.packageVersion, '1.0.0')
   assert.deepEqual(host.installs[0]!.expected, { name: '@dsh-evolve/weekly-report', version: '1.0.0' })
   const spec = host.installs[0]!.spec
-  assert.match(spec, /^file:.*artifacts\/weekly-report\/1\.0\.0-[0-9a-f]{12}\.tgz$/)
+  assert.match(spec.replaceAll('\\', '/'), /^file:.*artifacts\/weekly-report\/1\.0\.0-[0-9a-f]{12}\.tgz$/)
   const tar = gunzipSync(readFileSync(spec.slice('file:'.length)))
   assert.equal(tar.subarray(0, 100).toString().replace(/\0+$/, ''), 'package/cordis.patch.yml')
   assert.equal(tar.subarray(257, 262).toString(), 'ustar')

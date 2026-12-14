@@ -2,11 +2,13 @@
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { packageName, type Files } from './model.ts'
+import { stagePage, type PageUpdate } from './reload.ts'
 import { readManifest } from './gate.ts'
 import { packTarball, writeDirectory } from './pack.ts'
 
 export interface ApplyResult {
   ok: boolean
+  unchanged?: boolean
   detail?: string
   /** The host accepted the package but runs it, or serves its client half, only after a restart. */
   restartRequired?: boolean
@@ -14,9 +16,10 @@ export interface ApplyResult {
 
 /** The host's package management, reduced to what applying a plugin version needs. */
 export interface PluginHost {
+  profile?: string
   /** Install a tarball over any installed version of the same package; refuse another name or version. */
   install(spec: string, expected: { name: string; version: string }): Promise<ApplyResult>
-  /** Remove an installed package; an absent package is not an error, and a package the host keeps stays installed. */
+  /** An absent package is already removed. */
   remove(name: string): Promise<void>
   /**
    * After an installation the host reported as applied: publish the package's client half and say whether the host
@@ -68,28 +71,36 @@ export class Applier {
     return path
   }
 
-  /**
-   * @param name - package name the version must install as.
-   * @param replace - remove the installed package first. The host composes a package's entries anew only when the
-   * package arrives, so a change of version replaces in two steps; an installation over a running package leaves the
-   * modules the host already loaded and the client half it already serves in place.
-   * @returns `restartRequired` when the host accepted the package and still runs or serves the earlier content.
-   */
-  async applyPlugin(id: string, files: Files, commit: string, name = packageName(id), replace = false): Promise<ApplyResult> {
-    if (!this.host) return { ok: false, detail: 'plugin management is unavailable in this host' }
+  /** Updates and rollbacks publish the same version contents to both runtime locations. */
+  async applyPlugin(id: string, files: Files, commit: string, name = packageName(id), previous?: Files): Promise<ApplyResult> {
+    if (!this.host) return { ok: false, unchanged: true, detail: 'plugin management is unavailable in this host' }
     const version = readManifest(files)?.version
-    if (typeof version !== 'string') return { ok: false, detail: 'package.json has no version' }
+    if (typeof version !== 'string') return { ok: false, unchanged: true, detail: 'package.json has no version' }
+    let page: PageUpdate | undefined
+    let changed = false
+    let result: ApplyResult
     try {
-      // A package the host could not remove stays in place; the installation then goes over it, and what the host
-      // serves afterwards is checked either way.
-      if (replace) await this.host.remove(name).catch(() => undefined)
-      const result = await this.host.install(`file:${this.artifact(id, version, commit, files)}`, { name, version })
-      if (!result.ok || result.restartRequired) return result
-      const served = await this.host.settle?.(name, files).catch(() => 'restart' as const)
-      return served === 'restart' ? { ok: true, restartRequired: true } : result
+      const spec = `file:${this.artifact(id, version, commit, files)}`
+      if (previous) {
+        page = stagePage(this.host.profile, name, files, previous)
+        await this.host.remove(name)
+        changed = true
+        page?.publish()
+      }
+      changed = true
+      result = await this.host.install(spec, { name, version })
+      if (result.ok && !result.restartRequired && await this.host.settle?.(name, files) === 'restart') {
+        result = { ok: true, restartRequired: true }
+      }
     } catch (error) {
-      return { ok: false, detail: String(error) }
+      result = { ok: false, unchanged: !changed, detail: String(error) }
     }
+    try {
+      page?.finish(result.ok)
+    } catch (error) {
+      return { ok: false, detail: `${result.detail ?? name} (page cleanup: ${String(error)})` }
+    }
+    return result
   }
 
   async removePlugin(id: string, name = packageName(id)): Promise<void> {

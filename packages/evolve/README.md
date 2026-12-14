@@ -52,10 +52,10 @@ Checks run in order; a change takes effect after all of them pass.
 | `failed` | Taking effect failed; the previous effective version is unchanged |
 | `rolled-back` | Was effective until the user rolled back |
 
-- When a plugin installation fails or its entry does not activate, the previous effective version is installed again; a failed first version is removed.
-- A change of version of an installed plugin removes the installed package before the new version is installed; when the kernel refuses the removal it is asked again after 0.4 seconds, 3 times in all, and the installation then goes over the package that stayed.
-- After the installation the kernel reads the package's client file (`dsh.client`) again, and the client file it serves is compared with the content of the version.
-- When the kernel reports that a restart is needed, or the client file it serves differs from the version, the object is marked "After restart"; the mark is kept in the process only and ends with a restart or with the next version that is served at once.
+- Upgrades and rollbacks build the tarball and staged files from the same version. Removal of the installed package is tried up to three times at 400 ms intervals. A failed removal stops the change.
+- Kernel-created pages keep their original `created-plugins/<uuid>/` directory in the active profile. The directory and package name are checked before removal. The staged directory takes its place before installation. The host manages the install location of ordinary plugins.
+- After installation, HMR reconciles the entries. Evolve checks the installed version, activation, client bytes and published revision. A failure restores the original directory and reinstalls the previous version. A failed first installation removes the new package.
+- “After restart” indicates a kernel restart request, pending modules or an unavailable HMR service. A restart or a successful live update clears the flag.
 - For a plugin with a client half, the page compares the revision of the client half it runs with the one the kernel publishes; a difference that lasts more than 5 seconds shows "Page not updated" and "Reload the page".
 - After a process restart or a reload of this plugin, changes left in `scheduled` take effect once plugin management is available.
 - When this plugin reloads, the new instance reads the data after the transitions in progress finish.

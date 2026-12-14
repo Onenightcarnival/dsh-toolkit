@@ -370,9 +370,9 @@ export class Evolve {
   private async apply(kind: Kind, id: string, commit: string, installed?: string): Promise<ApplyResult> {
     const files = await this.repo.read(commit)
     if (kind === 'skill') return this.applier.applySkill(id, files)
-    const result = await this.applier.applyPlugin(id, files, commit, this.packageOf(this.object(kind, id)), installed !== undefined)
+    const result = await this.applier.applyPlugin(id, files, commit, this.packageOf(this.object(kind, id)), installed ? await this.repo.read(installed) : undefined)
     if (result.ok && result.restartRequired) this.awaitingRestart.add(key(kind, id))
-    else this.awaitingRestart.delete(key(kind, id))
+    else if (result.ok) this.awaitingRestart.delete(key(kind, id))
     return result
   }
 
@@ -383,11 +383,14 @@ export class Evolve {
     const previous = this.effectiveVersion(object)
     const result = await this.apply(record.kind, record.object, record.commit, previous?.commit)
     if (!result.ok) {
-      if (record.kind === 'plugin') {
-        if (previous) await this.apply('plugin', object.id, previous.commit, record.commit)
-        else await this.applier.removePlugin(object.id, this.packageOf(object))
+      let error = result.detail ?? 'apply failed'
+      if (record.kind === 'plugin' && !result.unchanged) {
+        if (previous) {
+          const restored = await this.apply('plugin', object.id, previous.commit, record.commit)
+          if (!restored.ok) error += ` (restore failed: ${restored.detail ?? 'unknown error'})`
+        } else await this.applier.removePlugin(object.id, this.packageOf(object))
       }
-      return this.saveRecord({ ...record, status: 'failed', error: result.detail ?? 'apply failed' })
+      return this.saveRecord({ ...record, status: 'failed', error })
     }
     if (record.type === 'rollback') {
       const left = previous && this.records.get(previous.record)

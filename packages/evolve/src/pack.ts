@@ -11,13 +11,16 @@ const SKIPPED = new Set(['node_modules', '.git', '.DS_Store'])
  * Read a directory into version contents.
  * @throws EvolveError `missing` when the directory does not exist; `content` for a symlink, an empty directory or an exceeded limit.
  */
-export function readDirectory(root: string): Files {
+export function readDirectory(root: string, options: { managedPage?: boolean } = {}): Files {
   if (!existsSync(root) || !lstatSync(root).isDirectory()) fail('missing', root)
   const files: Files = new Map()
   let total = 0
   const walk = (dir: string, prefix: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : 1)) {
-      if (SKIPPED.has(entry.name)) continue
+      if (SKIPPED.has(entry.name)) {
+        if (options.managedPage && entry.name !== '.DS_Store') fail('content', `unmanaged directory in page: ${entry.name}`)
+        continue
+      }
       const path = join(dir, entry.name), rel = prefix ? `${prefix}/${entry.name}` : entry.name
       if (entry.isSymbolicLink()) fail('content', `symbolic link: ${rel}`)
       if (entry.isDirectory()) { walk(path, rel); continue }

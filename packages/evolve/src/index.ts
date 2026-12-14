@@ -2,7 +2,7 @@
  * Host: versioned skills and plugins the agent maintains itself.
  * Mounts the change ledger, the live skill provider, the agent tools and the local API.
  */
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -19,7 +19,8 @@ import { modelAsk } from './ask.ts'
 import { proposalSkill, registerCards, type ActionCardsService } from './cards.ts'
 import { runCases } from './cases.ts'
 import { Evolve } from './engine.ts'
-import { clientBundle } from './gate.ts'
+import { readManifest } from './gate.ts'
+import { reload, verifyClient, type ClientModules, type HotReload } from './reload.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { hookInstalls, type InstallHook } from './install-hook.ts'
 import { API, EvolveError, KINDS, PAGE_PREFIX, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
@@ -53,12 +54,20 @@ export interface PluginHealth {
 }
 
 /** The host's plugin manager, looked up per call so that the plugin also loads where none is offered. */
-function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | undefined): PluginHost {
+function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | undefined, invalidate: () => void): PluginHost {
   const idOf = (name: string) => pageId(name) ?? name.slice(PLUGIN_SCOPE.length + 1)
   /** Installations and removals started here are marked, so the install hook does not take them for the host's. */
   const own = <T>(key: string, run: () => Promise<T>) => hook()?.own(key, run) ?? run()
+  const services = ctx as unknown as {
+    get(name: 'profileContext'): { dir?: string } | undefined
+    get(name: 'hmr'): HotReload | undefined
+    get(name: 'clientModules'): ClientModules | undefined
+    get(name: 'pluginInventory'): Inventory | undefined
+  }
   return {
+    profile: services.get('profileContext')?.dir,
     async install(spec, expected) {
+      invalidate()
       const manager = ctx.get('pluginManager')
       if (!manager) return { ok: false, detail: 'plugin management is unavailable in this host' }
       const result = await owners.track(idOf(expected.name), () => own(spec, () => manager.installBundle(spec, { expected })), outcome => outcome.application === 'applied')
@@ -67,46 +76,53 @@ function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | 
       return { ok: false, detail: result.error?.diagnostic ?? result.error?.code ?? result.application }
     },
     async remove(name) {
-      owners.forget(idOf(name))
+      invalidate()
       const manager = ctx.get('pluginManager')
-      if (!manager) return
+      if (!manager) throw new Error('plugin management unavailable')
       // The host refuses a removal while an entry of the package is still stopping; it is asked again shortly after.
       for (let attempt = 0; attempt < REMOVE_ATTEMPTS; attempt++) {
-        if (!(await manager.listBundles({ names: [name] })).some(bundle => bundle.name === name && bundle.installed)) return
+        if (!(await manager.listBundles({ names: [name] })).some(bundle => bundle.name === name && bundle.installed)) {
+          owners.forget(idOf(name))
+          return
+        }
         const result = await own(name, () => manager.removeBundle(name))
-        if (result.application === 'applied' || result.application === 'restart-required') return
+        if (result.application === 'applied' || result.application === 'restart-required') {
+          owners.forget(idOf(name))
+          return
+        }
         ctx.logger.warn('evolve: %s was not removed (%s)', name, result.error?.code ?? result.application)
-        await new Promise(resolve => setTimeout(resolve, 400))
+        if (attempt + 1 < REMOVE_ATTEMPTS) await new Promise(resolve => setTimeout(resolve, 400))
       }
+      throw new Error(`could not unload ${name}`)
     },
     async settle(name, files) {
-      const expected = clientBundle(files)
-      const modules = (ctx as unknown as { get(name: 'clientModules'): ClientModules | undefined }).get('clientModules')
-      // Without a client half, or in a host that serves no web client, nothing waits for a restart.
-      if (expected === undefined || !modules) return 'live'
-      modules.rebuilt(name)
-      const served = modules.artifactBaseline(name)?.path
-      if (served === undefined) return 'restart'
-      try {
-        return Buffer.from(expected).equals(readFileSync(served)) ? 'live' : 'restart'
-      } catch {
-        return 'restart'
+      const manager = ctx.get('pluginManager')
+      if (!manager) throw new Error('plugin management unavailable')
+      const installed = async () => {
+        const bundle = (await manager.listBundles({ names: [name] })).find(item => item.name === name)
+        if (!bundle?.installed || !bundle.enabled || bundle.error || bundle.version !== readManifest(files)?.version) {
+          throw new Error(bundle?.error?.diagnostic ?? `unexpected installed version: ${name}`)
+        }
+        return bundle.rows
       }
+      const rows = await installed()
+      const state = await reload(services.get('hmr'), rows.map(row => row.rowId))
+      if (state === 'restart') return state
+      const inventory = await services.get('pluginInventory')?.list()
+      for (const row of await installed()) {
+        const entry = inventory?.entries.find(item => item.entryId === row.entryId)
+        if (!row.entryId || (inventory && entry?.fiberPhase !== 'active')) {
+          throw new Error(entry?.diagnostic ?? `inactive plugin entry: ${row.rowId}`)
+        }
+      }
+      verifyClient(services.get('clientModules'), name, files)
+      invalidate()
+      return 'live'
     },
   }
 }
 
 const REMOVE_ATTEMPTS = 3
-
-/** The host's registry of client halves, reduced to what confirming a served version needs. */
-interface ClientModules {
-  /** Read the package's client bundle again and publish it when it changed. */
-  rebuilt(id: string): string | undefined
-  /** The file the host serves as the package's client half. */
-  artifactBaseline(id: string): { path: string } | undefined
-  /** The graph of client halves the host publishes to every page. */
-  graph(): { entries: ReadonlyArray<{ id: string; rev: string }> }
-}
 
 const HTTP_STATUS: Record<string, number> = { missing: 404, state: 409, unchanged: 409, paused: 409, occupied: 409 }
 
@@ -169,7 +185,7 @@ function applyImpl(ctx: Context, config: Config = {}): void {
 
   const evolve = Evolve.open({
     home,
-    host: pluginHost(ctx, owners, () => hook),
+    host: pluginHost(ctx, owners, () => hook, () => { health.at = 0 }),
     skillsChanged: invalidateSkills,
     userSkills,
     cases: (files, previous) => {
