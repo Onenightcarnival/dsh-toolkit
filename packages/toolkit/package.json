@@ -29,7 +29,7 @@
     "evolve"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.1"
+    "dsh": ">=0.3.0-rc.2"
   },
   "dsh": {
     "bundle": {
@@ -79,15 +79,15 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
-    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-attachment": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-app-boot": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-attachment": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-subprocess": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.2",
     "@deepseek-ai/schemastery": "3.20.0",
     "@onenightcarnival/dsh-bridge-browser": "workspace:*",
     "@onenightcarnival/dsh-browser-workspace": "workspace:*",
@@ -103,13 +103,13 @@
     "typescript": "~5.7.2",
     "@onenightcarnival/dsh-memory": "workspace:*",
     "@onenightcarnival/dsh-gateway": "workspace:*",
-    "@deepseek-ai/dsh-error": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-error": "0.3.0-rc.2",
     "@onenightcarnival/dsh-html": "workspace:*",
     "@onenightcarnival/dsh-voice": "workspace:*",
     "@onenightcarnival/dsh-livechat": "workspace:*",
     "@onenightcarnival/dsh-evolve": "workspace:*",
-    "@deepseek-ai/dsh-skill": "0.3.0-rc.1",
-    "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-skill": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-util-workspace-path": "0.3.0-rc.2",
     "dompurify": "^3.4.16",
     "entities": "^6.0.1",
     "parse5": "^7.3.0",

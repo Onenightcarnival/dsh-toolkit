@@ -27,7 +27,8 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 
 | Toolkit version | dsh runtime |
 |---|---|
-| 0.10.0+ | `0.3.0-rc.1` (workspace pin) |
+| 0.10.1+ | `0.3.0-rc.2` (workspace pin) |
+| 0.10.0 | `0.3.0-rc.1` |
 | 0.9.8 – 0.9.15 | `0.2.2-rc.5` |
 | 0.9.7 | `0.2.2-rc.4` |
 | 0.9.6 | `0.2.2-rc.3` |

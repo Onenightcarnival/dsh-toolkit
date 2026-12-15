@@ -4,7 +4,7 @@ Standalone right-sidebar plugin for DSH Web. The host launches headless Chromium
 
 ## Installation
 
-Run the following commands in the package directory with DSH Web 0.3.0-rc.1. Select **Browser workspace** in the right sidebar.
+Run the following commands in the package directory with DSH Web 0.3.0-rc.2. Select **Browser workspace** in the right sidebar.
 
 ```sh
 dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.1.tgz
