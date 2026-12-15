@@ -54,7 +54,7 @@ Checks run in order; a change takes effect after all of them pass.
 
 - Upgrades and rollbacks build the tarball and staged files from the same version. Removal of the installed package is tried up to three times at 400 ms intervals. A failed removal stops the change.
 - Kernel-created pages keep their original `created-plugins/<uuid>/` directory in the active profile. The directory and package name are checked before removal. The staged directory takes its place before installation. The host manages the install location of ordinary plugins.
-- After installation, HMR reconciles the entries. Evolve checks the installed version, activation, client bytes and published revision. A failure restores the original directory and reinstalls the previous version. A failed first installation removes the new package.
+- After installation, HMR reconciles the entries. Evolve checks the installed version, activation, client bytes and published revision. Entries switched off in the profile are excluded from the activation check. A failure restores the original directory and reinstalls the previous version. A failed first installation removes the new package.
 - “After restart” indicates a kernel restart request, pending modules or an unavailable HMR service. A restart or a successful live update clears the flag.
 - For a plugin with a client half, the page compares the revision of the client half it runs with the one the kernel publishes; a difference that lasts more than 5 seconds shows "Page not updated" and "Reload the page".
 - After a process restart or a reload of this plugin, changes left in `scheduled` take effect once plugin management is available.

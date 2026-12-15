@@ -20,7 +20,7 @@ import { proposalSkill, registerCards, type ActionCardsService } from './cards.t
 import { runCases } from './cases.ts'
 import { Evolve } from './engine.ts'
 import { readManifest } from './gate.ts'
-import { reload, verifyClient, type ClientModules, type HotReload } from './reload.ts'
+import { reload, verifyClient, verifyRows, type ClientModules, type HotReload, type InventoryEntry } from './reload.ts'
 import { isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { hookInstalls, type InstallHook } from './install-hook.ts'
 import { API, EvolveError, KINDS, PAGE_PREFIX, PLUGIN_SCOPE, packageName, type Kind } from './model.ts'
@@ -109,12 +109,7 @@ function pluginHost(ctx: Context, owners: ToolOwners, hook: () => InstallHook | 
       const state = await reload(services.get('hmr'), rows.map(row => row.rowId))
       if (state === 'restart') return state
       const inventory = await services.get('pluginInventory')?.list()
-      for (const row of await installed()) {
-        const entry = inventory?.entries.find(item => item.entryId === row.entryId)
-        if (!row.entryId || (inventory && entry?.fiberPhase !== 'active')) {
-          throw new Error(entry?.diagnostic ?? `inactive plugin entry: ${row.rowId}`)
-        }
-      }
+      verifyRows(await installed(), inventory?.entries)
       verifyClient(services.get('clientModules'), name, files)
       invalidate()
       return 'live'
@@ -127,7 +122,7 @@ const REMOVE_ATTEMPTS = 3
 const HTTP_STATUS: Record<string, number> = { missing: 404, state: 409, unchanged: 409, paused: 409, occupied: 409 }
 
 interface Inventory {
-  list(): Promise<{ entries: ReadonlyArray<{ entryId: unknown; fiberPhase: string | null; diagnostic?: string }> }>
+  list(): Promise<{ entries: readonly InventoryEntry[] }>
 }
 
 /** The session controller surface this plugin uses. */

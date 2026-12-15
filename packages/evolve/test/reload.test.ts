@@ -7,7 +7,7 @@ import type { PluginHost } from '../src/apply.ts'
 import { Evolve } from '../src/engine.ts'
 import type { Files } from '../src/model.ts'
 import { writeDirectory } from '../src/pack.ts'
-import { reload, stagePage, verifyClient, type ClientModules, type HotReload } from '../src/reload.ts'
+import { reload, stagePage, verifyClient, verifyRows, type ClientModules, type HotReload } from '../src/reload.ts'
 
 const uuid = 'abc12345-0123-4567-abcd-123456789abc'
 const id = `view-${uuid}`, name = `@dsh-local/${id}`
@@ -132,4 +132,14 @@ test('a matching client bundle and a published revision are both required', (t) 
   assert.throws(() => verifyClient(modules, name, page(2)), /not published/)
   modules.rebuilt = () => 'r2'
   assert.throws(() => verifyClient(modules, name, page(1)), /not published/)
+})
+
+test('a registration the profile switched off is not expected to run', () => {
+  const rows = [{ rowId: 'panel', entryId: 'e1' }, { rowId: 'optional', entryId: 'e2' }]
+  const active = { entryId: 'e1', enabled: true, fiberPhase: 'active' }
+  verifyRows(rows, [active, { entryId: 'e2', enabled: false, fiberPhase: null }])
+  verifyRows(rows, undefined)
+  assert.throws(() => verifyRows(rows, [active, { entryId: 'e2', enabled: true, fiberPhase: 'pending' }]), /inactive plugin entry: optional/)
+  assert.throws(() => verifyRows(rows, [active, { entryId: 'e2', enabled: true, fiberPhase: 'failed', diagnostic: 'boom' }]), /boom/)
+  assert.throws(() => verifyRows([{ rowId: 'unloaded' }], [active]), /inactive plugin entry: unloaded/)
 })

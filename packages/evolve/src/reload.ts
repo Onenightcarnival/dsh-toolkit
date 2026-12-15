@@ -81,6 +81,35 @@ export async function reload(hmr: HotReload | undefined, ids: string[]): Promise
   return result.restartReason !== undefined || result.pending.length > 0 ? 'restart' : 'live'
 }
 
+/** A registration of an installed package, with the Loader entry running it. */
+export interface BundleRow {
+  rowId: string
+  entryId?: unknown
+}
+
+/** The host's state of one Loader entry. */
+export interface InventoryEntry {
+  entryId: unknown
+  enabled?: boolean
+  fiberPhase: string | null
+  diagnostic?: string
+}
+
+/**
+ * Every registration of the package runs, except those the profile switched off.
+ * @param entries - the host's Loader entries; without them only the presence of each registration is checked.
+ * @throws the entry's diagnostic, or the id of the registration that does not run.
+ */
+export function verifyRows(rows: readonly BundleRow[], entries: readonly InventoryEntry[] | undefined): void {
+  for (const row of rows) {
+    const entry = entries?.find(item => item.entryId === row.entryId)
+    if (entry?.enabled === false) continue
+    if (!row.entryId || (entries && entry?.fiberPhase !== 'active')) {
+      throw new Error(entry?.diagnostic ?? `inactive plugin entry: ${row.rowId}`)
+    }
+  }
+}
+
 export function verifyClient(modules: ClientModules | undefined, name: string, files: Files): void {
   if (!modules || !hasClientHalf(files)) return
   const expected = clientBundle(files)
