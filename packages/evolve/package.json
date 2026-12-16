@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-evolve",
-  "version": "0.10.2",
+  "version": "0.10.3",
   "description": "Versioned self-extension: agent-authored skills and plugins behind a configurable gate, with rollback.",
   "author": "onenightcarnival",
   "license": "MIT",

@@ -25,7 +25,7 @@ function addressUrl(value) {
   return 'https://www.google.com/search?q=' + encodeURIComponent(value)
 }
 
-export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
+export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append, openStream }) {
   const visible = useTabInfo().tab.visible
   const surface = useRef(null),
     mount = useRef(null),
@@ -35,6 +35,7 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
     trigger = useRef(null),
     menu = useRef(null)
   const queue = useRef(Promise.resolve())
+  const stream = useRef(null)
   const [status, setStatus] = useState('loading')
   const [error, setError] = useState('')
   const [retry, setRetry] = useState(0)
@@ -74,10 +75,12 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
     }
   }
   function send(payload) {
-    const request = () => rpc(sessionId, { tabId: active, ...payload })
+    const socket = stream.current
+    if (!ready || !socket) return Promise.resolve(null)
+    const request = () => stream.current === socket ? rpc(sessionId, { tabId: active, ...payload }) : null
     const task = queue.current.then(request)
     queue.current = task.catch((err) => {
-      setError(err.message)
+      if (stream.current === socket) setError(err.message)
       return null
     })
     return queue.current
@@ -93,11 +96,16 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
     setMore(false)
     setPanel('')
     setAnnotating(false)
-    const endpoint = new URL('./api/browser-workspace/stream', location.href)
-    endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    endpoint.searchParams.set('session', sessionId)
-    endpoint.searchParams.set('language', document.documentElement.lang || navigator.language)
-    const socket = new WebSocket(endpoint)
+    setState(null)
+    setLink(null)
+    let socket
+    try {
+      socket = openStream(sessionId, document.documentElement.lang || navigator.language)
+    } catch (err) {
+      setStatus('disconnected')
+      setError(err.message)
+      return
+    }
     async function paint() {
       if (drawing) return
       drawing = true
@@ -120,7 +128,7 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
         drawing = false
       }
     }
-    socket.onmessage = (event) => {
+    socket.addEventListener('message', (event) => {
       if (disposed) return
       const data = JSON.parse(event.data)
       if (data.type === 'error') {
@@ -136,6 +144,7 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
           setAnnotating(false)
           select('')
         }
+        stream.current = socket
         setState(data)
         setStatus('ready')
       }
@@ -143,15 +152,18 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
         latest = data
         void paint()
       }
-    }
-    socket.onclose = () => {
-      if (!disposed) setStatus('disconnected')
-    }
+    })
+    socket.addEventListener('close', () => {
+      if (disposed) return
+      stream.current = null
+      setStatus('disconnected')
+    })
     return () => {
       disposed = true
+      stream.current = null
       socket.close()
     }
-  }, [visible, retry, sessionId])
+  }, [visible, retry, sessionId, openStream])
   useLayoutEffect(() => {
     if (!visible) return
     const observer = new ResizeObserver(([entry]) => {
@@ -441,7 +453,7 @@ export function BrowserPanel({ sessionId, t, useTabInfo, rpc, append }) {
             select={select}
             openMenu={setLink}
             command={run}
-            tabId={active}
+            tabId={ready ? active : null}
             layout={layout}
             t={t}
           />

@@ -47,6 +47,7 @@ export function Viewport({ canvas, keys, send, select, openMenu, command, tabId,
     void send({ op: 'pointer', phase: 'down', ...at, count })
   }
   function move(e) {
+    if (!tabId) return
     lastMove.current = point(e)
     if (!moving.current) moving.current = requestAnimationFrame(flush)
   }
@@ -100,7 +101,7 @@ export function Viewport({ canvas, keys, send, select, openMenu, command, tabId,
         onPointerCancel={up}
         onContextMenu={(e) => {
           e.preventDefault()
-          openMenu(point(e))
+          if (tabId) openMenu(point(e))
         }}
         onWheel={(e) => {
           e.stopPropagation()

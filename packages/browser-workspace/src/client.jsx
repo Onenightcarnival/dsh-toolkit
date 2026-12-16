@@ -4,7 +4,7 @@ import { BrowserPanel } from './BrowserPanel.jsx'
 const ID = '@onenightcarnival/dsh-browser-workspace'
 const KIND = 'isolatedBrowser'
 const SLOT = 'sidebar.right.pane.tab'
-export const inject = ['locale', 'slots', 'sidebarRightTabs', 'sidebarRight', 'conversation', 'sessions']
+export const inject = ['connection', 'locale', 'slots', 'sidebarRightTabs', 'sidebarRight', 'conversation', 'sessions']
 
 const zh = {
   title: '浏览器工作区',
@@ -145,6 +145,9 @@ function WorkspaceIcon({ size = 26, className }) {
 
 export function apply(ctx) {
   const ns = 'browserWorkspace'
+  const openStream = (session, language) => ctx.connection.openWebSocket(
+    '/api/browser-workspace/stream?' + new URLSearchParams({ session, language }),
+  )
   ctx.effect(() => ctx.locale.register(ns, { zh, en }))
   const t = ctx.locale.bind(ns)
   ctx.effect(() => {
@@ -188,7 +191,7 @@ export function apply(ctx) {
           locale: ns,
           inject: () => ({ append }),
         },
-        (props) => <BrowserPanel key={props.sessionId} {...props} rpc={rpc} />,
+        (props) => <BrowserPanel key={props.sessionId} {...props} rpc={rpc} openStream={openStream} />,
       ),
     ),
   )

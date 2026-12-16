@@ -1,13 +1,13 @@
 # DSH browser workspace
 
-Standalone right-sidebar plugin for DSH Web. The host launches headless Chromium on demand with a separate temporary browser context per session. CDP captures the viewport and an authenticated DSH WebSocket streams it to the panel. The package includes Playwright Core and client assets.
+Right-sidebar plugin for DSH Web and the official desktop client. The host launches headless Chromium on demand with a separate temporary browser context per session. CDP captures the viewport. The DSH connection service selects the host and streams frames over an authenticated WebSocket. The package includes Playwright Core and client assets.
 
 ## Installation
 
-Run the following commands in the package directory with DSH Web 0.3.x (from 0.3.0-rc.1). Select **Browser workspace** in the right sidebar.
+Supports DSH 0.3.x from 0.3.0-rc.1. The official desktop client uses the `desktop` profile. The launcher accepts local plugin archives. For Web, run the following commands in the package directory. Select **Browser workspace** in the session’s right sidebar. The Toolkit bundle already includes this feature.
 
 ```sh
-dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.2.tgz
+dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.3.tgz
 dsh web
 ```
 

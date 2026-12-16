@@ -1,13 +1,13 @@
 # DSH 浏览器工作区
 
-DSH Web 右侧栏的独立插件。宿主按需启动无头 Chromium，每个会话使用独立的临时浏览上下文。CDP 采集网页画面，DSH 已认证的 WebSocket 负责向右栏传输。安装包包含 Playwright Core 和界面资源。
+DSH Web 和官方桌面客户端的右侧栏插件。宿主按需启动无头 Chromium，每个会话使用独立的临时浏览上下文。CDP 采集网页画面，DSH 的连接服务选择宿主地址并通过已认证的 WebSocket 传输画面。安装包包含 Playwright Core 和界面资源。
 
 ## 安装
 
-适用版本为 DSH Web 0.3.x（自 0.3.0-rc.1 起）。在安装包目录执行以下命令，随后在右侧栏打开「浏览器工作区」。
+适用版本为 DSH 0.3.x（自 0.3.0-rc.1 起）。官方桌面客户端使用 `desktop` 配置，启动器可安装本地插件包。Web 版在安装包目录执行以下命令。安装后在会话右侧栏打开「浏览器工作区」。全家桶已包含此功能。
 
 ```sh
-dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.2.tgz
+dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.3.tgz
 dsh web
 ```
 
