@@ -78,7 +78,7 @@ HTTP 接口：`GET` 返回当前状态与版本元数据；`GET ?diff=<revision>
 
 ## 开发
 
-Node.js 24.22.3+ 或 26.13.1+，pnpm 11；dsh `0.3.0-rc.2`。
+Node.js 24.22.3+ 或 26.13.1+，pnpm 11；dsh `0.3.0-rc.3`。
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-memory build

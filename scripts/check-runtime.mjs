@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 
@@ -7,6 +7,18 @@ const root = new URL('../', import.meta.url)
 const require = createRequire(new URL('package.json', root))
 const manifest = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'))
 const version = manifest.dependencies['@deepseek-ai/dsh']
+const toolkit = createRequire(new URL('packages/toolkit/package.json', root))
+const { evaluatePluginCompatibility } = await import(pathToFileURL(toolkit.resolve('@deepseek-ai/dsh-app-boot')).href)
+for (const dir of readdirSync(new URL('packages/', root))) {
+  const plugin = JSON.parse(readFileSync(new URL(`packages/${dir}/package.json`, root), 'utf8'))
+  assert.equal(plugin.engines.dsh, manifest.engines.dsh, plugin.name)
+  for (const runtime of [version, '0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.99']) {
+    assert.equal(evaluatePluginCompatibility(plugin, {}, runtime), undefined, `${plugin.name}: ${runtime}`)
+  }
+  for (const runtime of ['0.2.9', '0.3.0-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+    assert.ok(evaluatePluginCompatibility(plugin, {}, runtime), `${plugin.name}: ${runtime}`)
+  }
+}
 const lockfile = readFileSync(new URL('pnpm-lock.yaml', root), 'utf8')
 // Package and snapshot keys supply versions; peer suffixes are excluded.
 const lockedPackages = [...lockfile.matchAll(/^  '(@deepseek-ai\/dsh(?:-[^@']+)?)@([^(' :]+)[^']*':/gm)]

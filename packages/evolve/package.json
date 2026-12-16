@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-evolve",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Versioned self-extension: agent-authored skills and plugins behind a configurable gate, with rollback.",
   "author": "onenightcarnival",
   "license": "MIT",
@@ -20,7 +20,7 @@
     "evolve"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -61,14 +61,14 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
-    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-plugin-manager": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-session": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-skill": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-tools": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.2",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-plugin-manager": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-session": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-skill": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-working-directory": "0.3.0-rc.3",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.3.0",

@@ -55,6 +55,7 @@ test('the plugin template passes the gate and waits for approval; an agent rollb
   const dir = join(cwd, 'weekly-report')
   const created = await run('evolve_checkout', { kind: 'plugin', id: 'weekly-report', dir })
   assert.deepEqual(created.files, ['package.json', 'cordis.patch.yml', 'index.js'])
+  assert.equal(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).engines.dsh, '>=0.3.0-rc.1 <0.4.0-0')
   const submitted = await run('evolve_submit', { kind: 'plugin', id: 'weekly-report', dir, reason: 'The user asked for a weekly report plugin.' })
   assert.equal(submitted.status, 'pending')
   assert.match(submitted.next, /approval/)

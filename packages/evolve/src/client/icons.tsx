@@ -51,8 +51,8 @@ export const ClockIcon = (): ReactElement => (
 export const SkipIcon = (): ReactElement => <Icon size={12}><path d="M4 8h8" /></Icon>
 
 /** The Evolve mark: a branch that rejoins. */
-export const BranchIcon = ({ size = 16 }: { size?: number }): ReactElement => (
-  <svg width={size} height={size} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+export const BranchIcon = ({ size = 16, className, color }: { size?: number; className?: string; color?: string }): ReactElement => (
+  <svg width={size} height={size} className={className} color={color} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <circle cx="5" cy="4" r="1.8" />
     <circle cx="5" cy="14" r="1.8" />
     <circle cx="13" cy="6.5" r="1.8" />

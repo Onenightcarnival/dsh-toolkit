@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-livechat",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "Voice assistant for DeepSeek Harness (dsh): a full-duplex voice call with Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar of any session that hands spoken tasks to the session's agent.",
   "author": "onenightcarnival",
   "license": "MIT",
@@ -25,7 +25,7 @@
     "live"
   ],
   "engines": {
-    "dsh": ">=0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
   },
   "dsh": {
     "bundle": {
@@ -66,8 +66,8 @@
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.2.0",
-    "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.2",
-    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.2",
+    "@deepseek-ai/dsh-home-paths": "^0.3.0-rc.3",
+    "@deepseek-ai/dsh-host-webserver": "^0.3.0-rc.3",
     "@types/node": "^22.20.0",
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.3.0",

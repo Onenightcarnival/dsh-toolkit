@@ -3,12 +3,14 @@
  * conversation input, the change notice below an answer, the body of proposal cards, and a Settings section.
  */
 import type { ComponentType } from 'react'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { createStore, evolveApi, type PageModules } from './api.ts'
 import { ChangeNotice } from './ChangeNotice.tsx'
 import { EvolveButton } from './EvolveButton.tsx'
 import { EvolvePanel } from './EvolvePanel.tsx'
 import { EvolveSettings } from './EvolveSettings.tsx'
+import { BranchIcon } from './icons.tsx'
 import { en, NS, zh } from './locales.ts'
 import { ProposalCard } from './ProposalCard.tsx'
 import { CREATE_ACTION, IMPROVE_ACTION } from '../card-fields.ts'
@@ -31,6 +33,10 @@ export const SETTINGS_ID = 'dsh-evolve-settings'
 /** Services required before the surfaces register. */
 export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs']
 
+function EvolveIcon(props: IconProps) {
+  return <BranchIcon {...props} color="#9975EE" />
+}
+
 interface Services {
   slots: {
     inject(key: string, callback: () => () => void): () => void
@@ -47,7 +53,7 @@ interface Services {
       id: string
       kind: string
       title: (address: string) => string
-      guide?: ReadonlyArray<{ id: string; order: number; title: () => string; description?: () => string }>
+      guide?: ReadonlyArray<{ id: string; order: number; icon: ComponentType<IconProps>; title: () => string; description?: () => string }>
     }): () => void
   }
 }
@@ -103,7 +109,7 @@ export function apply(ctx: ClientContext): void {
     id: PANEL_ID,
     kind: PANEL_KIND,
     title: () => t('panel.title'),
-    guide: [{ id: 'evolve', order: 62, title: () => t('panel.title'), description: () => t('panel.description') }],
+    guide: [{ id: 'evolve', order: 62, icon: EvolveIcon, title: () => t('panel.title'), description: () => t('panel.description') }],
   }), 'dsh-evolve: page type')
   ctx.effect(() => services.slots.inject(PANEL_SLOT, () => services.slots.register({
     name: PANEL_SLOT,

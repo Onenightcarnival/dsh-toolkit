@@ -5,6 +5,7 @@
  * is off screen, and a Settings section.
  */
 import type { ComponentType } from 'react'
+import type { IconProps } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { MicCapture } from '../../../voice/src/client/capture.ts'
 import { PcmPlayer } from '../../../voice/src/client/player.ts'
@@ -66,6 +67,14 @@ function realtimeSession(events: SessionEvents): RealtimeSession {
 /** Services required before the controls register. */
 export const inject = ['slots', 'locale', 'sessions', 'sidebarRight', 'sidebarRightTabs', 'uiConversation']
 
+function WaveformIcon({ size = 26, className }: IconProps) {
+  return (
+    <svg width={size} height={size} className={className} viewBox="0 0 24 24" fill="none" stroke="#13AC89" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <path d="M4 10.5v3M8 7v10M12 4v16M16 8v8M20 10.5v3" />
+    </svg>
+  )
+}
+
 interface SessionRow {
   readonly retainedBy?: { readonly mainView?: number }
 }
@@ -100,7 +109,7 @@ interface Services {
       id: string
       kind: string
       title: (address: string) => string
-      guide?: ReadonlyArray<{ id: string; order: number; title: () => string; description?: () => string }>
+      guide?: ReadonlyArray<{ id: string; order: number; icon: ComponentType<IconProps>; title: () => string; description?: () => string }>
     }): () => void
   }
 }
@@ -188,7 +197,7 @@ export function apply(ctx: ClientContext): void {
     id: PANEL_ID,
     kind: PANEL_KIND,
     title: () => t('panel.title'),
-    guide: [{ id: 'assistant', order: 60, title: () => t('panel.title'), description: () => t('panel.description') }],
+    guide: [{ id: 'assistant', order: 60, icon: WaveformIcon, title: () => t('panel.title'), description: () => t('panel.description') }],
   }), 'dsh-livechat: page type')
   ctx.effect(() => services.slots.inject(PANEL_SLOT, () => services.slots.register({
     name: PANEL_SLOT,

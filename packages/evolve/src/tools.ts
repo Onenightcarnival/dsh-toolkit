@@ -8,7 +8,7 @@ import { readDirectory, writeDirectory } from './pack.ts'
 import type { SignalLog, SignalSummary } from './signals.ts'
 
 /** Kernel line the plugin template declares; follows the toolkit's own `engines.dsh`. */
-const ENGINE = '>=0.3.0-rc.1'
+const ENGINE = '>=0.3.0-rc.1 <0.4.0-0'
 
 export interface ToolOptions {
   /** Working directory of the calling session; working copies must stay inside it when known. */

@@ -133,6 +133,16 @@ async function rpc(session, payload, signal) {
   return data
 }
 
+function WorkspaceIcon({ size = 26, className }) {
+  return (
+    <svg width={size} height={size} className={className} viewBox="0 0 24 24" fill="none" stroke="#498DEB" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4.5" width="18" height="15" rx="2.5" />
+      <path d="M3 9h18M9 9v10.5" />
+      <path d="m12.5 12 5.5 2-2.5 1-1 2.5z" fill="#498DEB" stroke="none" />
+    </svg>
+  )
+}
+
 export function apply(ctx) {
   const ns = 'browserWorkspace'
   ctx.effect(() => ctx.locale.register(ns, { zh, en }))
@@ -148,7 +158,7 @@ export function apply(ctx) {
       id: ID,
       kind: KIND,
       title: () => t('title'),
-      guide: [{ id: 'open', order: 31, title: () => t('title'), description: () => t('guide') }],
+      guide: [{ id: 'open', order: 31, icon: WorkspaceIcon, title: () => t('title'), description: () => t('guide') }],
     }),
   )
   const append = (id, prompt, file) => {
