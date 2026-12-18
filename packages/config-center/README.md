@@ -16,7 +16,7 @@ Configuration center for [DeepSeek Harness](https://github.com/deepseek-ai/deeps
 Location: Settings → Local logs, below Environment dependencies.
 
 - View, refresh and download existing DSH logs; automatic refresh runs every 2 seconds.
-- The desktop shell supplies `dsh-server.log` through `DSHDESKTOP_LOG_FILE`. Hosts without a readable log show an empty state.
+- The log source is the file named by the `DSHDESKTOP_LOG_FILE` environment variable, set by the program that starts the host. Settings omit this page when no readable log exists as the interface loads.
 - Logs are read-only UTF-8; downloads include a UTF-8 BOM. Content retains its original language. The viewer creates no log files or operation records.
 - Reads are limited to the last 256 KB. Display and download mask common credential fields without changing the original file. Review private information before sharing.
 
@@ -29,7 +29,7 @@ Entry: Sidebar → Skills, below MCP.
 - The list shows folders holding `SKILL.md` and `.md` files in the active and disabled directories, named after the folder or file; skill content and naming are maintained by the skill author.
 - Enable, disable, delete, inspect metadata and preview source files.
 - Active directory: `<DSH home>/skills/`; disabled directory: `<DSH home>/config-center/disabled-skills/`.
-- Desktop supplies its previous disabled directory through `DSHDESKTOP_DISABLED_SKILLS`; existing files stay in place.
+- The directory named by the `DSHDESKTOP_DISABLED_SKILLS` environment variable is read as an additional disabled directory; its files stay in place.
 - ZIP limit: 32 MB; expanded limit: 100 MB / 4000 entries; text previews: 256 KB.
 
 ## Python MCP environment

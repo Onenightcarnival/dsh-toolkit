@@ -49,10 +49,19 @@ export function apply(ctx: ClientContext): void {
     if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-settings')) return () => {}
     return slots.register({ name: 'settings.section', id: 'dsh-config-center-settings', order: 110, label: () => tt('settings.title'), locale: NS, inject: () => ({ api }) }, SettingsTab)
   })
-  slots.inject('settings.section', () => {
-    if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-logs')) return () => {}
-    return slots.register({ name: 'settings.section', id: 'dsh-config-center-logs', order: 130, label: () => tt('logs.title'), locale: NS, inject: () => ({ api }) }, LogsPage)
-  })
+  // The log section exists only on hosts that supply a readable log.
+  ctx.effect(() => {
+    let active = true
+    let dispose = (): void => {}
+    void api.logs().then((logs) => {
+      if (!active || logs.sources.length === 0) return
+      dispose = slots.inject('settings.section', () => {
+        if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-logs')) return () => {}
+        return slots.register({ name: 'settings.section', id: 'dsh-config-center-logs', order: 130, label: () => tt('logs.title'), locale: NS, inject: () => ({ api }) }, LogsPage)
+      })
+    }).catch(() => { /* an unreachable route leaves the section out */ })
+    return () => { active = false; dispose() }
+  }, 'dsh-config-center: log section')
   slots.inject('settings.section', () => {
     if (slots.entries('settings.section').some(entry => entry.options.id === 'dsh-config-center-environment')) return () => {}
     return slots.register({ name: 'settings.section', id: 'dsh-config-center-environment', order: 120, label: () => tt('environment.title'), locale: NS, inject: () => ({ api }) }, EnvironmentPage)
