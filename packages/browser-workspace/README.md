@@ -7,7 +7,7 @@ Right-sidebar plugin for DSH Web and the official desktop client. The host launc
 Supports DSH 0.3.x from 0.3.0-rc.1. The official desktop client uses the `desktop` profile. The launcher accepts local plugin archives. For Web, run the following commands in the package directory. Select **Browser workspace** in the session’s right sidebar. The Toolkit bundle already includes this feature.
 
 ```sh
-dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.3.tgz
+dsh plugin --profile web add file:./onenightcarnival-dsh-browser-workspace-0.10.4.tgz
 dsh web
 ```
 

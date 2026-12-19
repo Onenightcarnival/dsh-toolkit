@@ -1,6 +1,6 @@
 {
   "name": "@onenightcarnival/dsh-toolkit",
-  "version": "0.10.3",
+  "version": "0.10.4",
   "description": "All Onenightcarnival plugins for DeepSeek Harness (dsh) in one self-contained package: relational databases (dsh-rdb), S3 storage (dsh-s3), HTTP API client (dsh-http), OpenTelemetry export (dsh-otel), browser bridge (dsh-bridge-browser), isolated browser workspace (dsh-browser-workspace), configuration center (dsh-config-center), career memory (dsh-memory), API gateway (dsh-gateway), HTML design (dsh-html), voice mode (dsh-voice), live chat (dsh-livechat), self-evolution (dsh-evolve); ChatGPT subscription models (dsh-subscriptions)",
   "author": "onenightcarnival",
   "license": "MIT",
