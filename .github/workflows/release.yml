@@ -21,7 +21,24 @@ permissions:
   contents: write
 
 jobs:
+  windows-screen:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node packages/livechat/native/build.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-screen
+          path: packages/livechat/dist/native/dsh-screen-win32-x64.exe
+          if-no-files-found: error
+
   release:
+    needs: windows-screen
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +61,14 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-screen
+          path: packages/livechat/dist/native
+
       - name: Build
+        env:
+          DSH_SCREEN_BINARY: ${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-win32-x64.exe
         run: pnpm run build
 
       - name: Test

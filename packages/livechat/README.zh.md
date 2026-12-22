@@ -2,7 +2,20 @@
 
 [English](README.md) | **中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的语音助手插件：在右侧栏与 Gemini Live、Qwen-Omni-Realtime 或 OpenAI GPT Realtime 进行全双工语音通话，并把通话中说出的任务交给当前会话的智能体。入口：会话输入框右侧的「语音助手」按钮；选项在「设置 → 语音助手」。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的语音助手插件：在右侧栏与豆包 SeedRealtime、Gemini Live、Qwen-Omni-Realtime 或 OpenAI GPT Realtime 进行全双工语音通话，并把通话中说出的任务交给当前会话的智能体。入口：会话输入框右侧的「语音助手」按钮；选项在「设置 → 语音助手」。
+
+## 豆包通话与屏幕共享
+
+1. 打开「设置 → 语音助手」，选择「火山引擎 · 豆包 SeedRealtime」。
+2. 在豆包语音控制台的[开通管理](https://console.volcengine.com/speech/new/setting/activate)确认「豆包实时音视频通话模型 1.0」已开通。在 [API Key 管理](https://console.volcengine.com/speech/new/setting/apikeys)选择同一项目，将密钥填入语音助手设置并保存。「已配置」表示宿主能取得密钥，接通时验证服务权限。
+3. 开始通话，点击「共享屏幕」。Windows 桌面版通过系统选择器选择一个窗口或显示器。Web 版使用当前浏览器的共享选择器。
+4. 在通话面板或收起后的会话标题栏可取消选择、停止共享。静音只关闭麦克风上行。停止共享保留语音通话，挂断或切换会话结束共享。下一次通话需重新选择。
+
+Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture 和 Direct3D 11。首次点击时启动组件，用户选定来源后开始传输。关闭目标窗口、断开连接或停止共享时组件退出，通话可继续。系统的采集边框保持默认设置。
+
+共享默认关闭。所选画面经本机中继发送至火山引擎，不采集系统声音。画面按比例缩放到最长边 1280、最短边 720 像素以内，JPEG 编码，每秒至多 2 帧。相同画面在采集源持续出帧时每 5 秒刷新。插件不保存画面，转写可能包含画面内容。会话智能体只接收文本任务指令。
+
+[SeedRealtime 协议](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh)使用 WebSocket，模型版本 `1.3.0.0`。单声道 PCM16 输入 16 kHz，每包 20 毫秒，输出 24 kHz。服务端取消回复时清空播放队列。连接中断后需重新拨打。
 
 ## 三方
 
@@ -42,7 +55,7 @@
 
 | 环节 | 行为 |
 |---|---|
-| 结果 | 语音助手交办的任务结束后，在双方都不说话时播报结果。未在通话时得到的结果，在该会话下次接通时播报 |
+| 结果 | 语音助手交办的任务按交互模式通知。通话外收到的结果在该会话下次接通时同步 |
 | 用户发起的任务 | 用户在主区发送的消息及其结果以后台通知告知语音助手，不主动播报；用户问起时回答 |
 | 归属 | 按回合判断：语音助手向该回合给过指令即属于语音助手；由用户打字的消息开启的回合属于用户；没有消息开启的回合（如后台任务结束后自动开始的回合）沿用上一个回合。排队的消息在前一个回合结束后各自成为新回合，结果分别告知 |
 | 审批或提问 | 在主区处理，通话不受影响。语音助手交办的任务等待回应时，提醒用户查看屏幕 |
@@ -80,7 +93,7 @@
 
 接通时，该会话最近的记录（至多 60 条、8000 字符）按原顺序交给语音模型，模型不对其作答。双方说的话保持各自的角色，操作与任务变化以工作区通知的形式给出。通话中断线重连沿用服务端的续连句柄，不重新交出记录。记忆按会话隔离。
 
-记忆适用于 Gemini、千问和 OpenAI，可在设置中关闭。OpenAI 的通话中，操作与任务变化作为系统消息给出，与用户说的话分开。
+记忆适用于豆包、Gemini、千问和 OpenAI，可在设置中关闭。OpenAI 的通话中，操作与任务变化作为系统消息给出，与用户说的话分开。
 
 ## 状态
 
@@ -99,9 +112,9 @@
 
 | 数据 | 去向 |
 |---|---|
-| 麦克风音频 | 千问音频经本机服务转发至百炼。Gemini 和 OpenAI 由浏览器直连 |
-| 模型语音与转写 | 千问回复经本机服务返回浏览器。Gemini 和 OpenAI 直接返回浏览器 |
-| 密钥 | 由 `dsh` 凭证服务解析，只在本机服务进程内使用；Gemini 使用短期令牌，本机服务携带密钥完成百炼 WebSocket 握手或 OpenAI WebRTC SDP 交换 |
+| 麦克风音频 | 豆包、千问音频经本机服务分别转发至火山引擎、百炼。Gemini 和 OpenAI 由浏览器直连 |
+| 模型语音与转写 | 豆包和千问回复经本机服务返回浏览器。Gemini 和 OpenAI 直接返回浏览器 |
+| 密钥 | 由 `dsh` 凭证服务解析，只在本机服务进程内使用；Gemini 使用短期令牌，本机服务携带密钥完成火山引擎、百炼 WebSocket 握手或 OpenAI WebRTC SDP 交换 |
 | 语音记录 | 保存在本机 `$DSH_HOME/livechat/transcripts/`；音频不落盘 |
 | 任务指令 | 由语音模型根据通话内容拟定，发送到会话智能体所用的模型 |
 | 任务状态与结果 | 通话期间以文本发送到所选语音服务：指令、用户在主区发送的消息、最新一步，以及智能体的最终回复（至多 1500 字符） |
@@ -113,11 +126,12 @@
 
 | 项目 | 内容 |
 |---|---|
-| 语音服务 | Google Gemini Live（默认）、阿里云百炼或 OpenAI GPT Realtime |
-| 服务密钥 | 所选语音服务的凭证配置状态。在此输入百炼或 OpenAI 的 API Key 并点击「保存」即可写入宿主凭证，留空沿用当前密钥。Gemini 密钥在 `dsh` 的 Google 供应商处填写 |
+| 语音服务 | Google Gemini Live（默认）、豆包 SeedRealtime、阿里云百炼或 OpenAI GPT Realtime |
+| 交互模式 | 豆包默认「原生全双工」，可切换为「回合制」。Gemini、千问和 OpenAI 固定为「回合制」。切换服务保留豆包的选择 |
+| 服务密钥 | 所选语音服务的凭证配置状态。在此输入豆包语音、百炼或 OpenAI 的 API Key 并点击「保存」即可写入宿主凭证，留空沿用当前密钥。Gemini 密钥在 `dsh` 的 Google 供应商处填写 |
 | 百炼业务空间与地域 | 使用千问时填写业务空间 ID，选择对应地域（北京或新加坡）。使用该业务空间的 API Key。宿主也支持按凭证引用从环境变量读取密钥 |
-| 模型 | Gemini 模型代号默认 `gemini-4-live`，百炼使用 `qwen3.8-omni-flash-realtime`，OpenAI 模型默认 `gpt-realtime-2.1` |
-| 音色 | 按服务保存，Gemini 默认 `Kore`，百炼默认 `longanlingxin`，OpenAI 默认 `marin` |
+| 模型 | Gemini 模型代号默认 `gemini-4-live`，豆包使用 `Doubao-Seed-Realtime-1.0`，百炼使用 `qwen3.8-omni-flash-realtime`，OpenAI 模型默认 `gpt-realtime-2.1` |
+| 音色 | 按服务保存，Gemini 默认 `Kore`，豆包默认 `zh_female_vv_jupiter_bigtts`，百炼默认 `longanlingxin`，OpenAI 默认 `marin` |
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
@@ -134,7 +148,10 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `enabled` | `true` | 总开关 |
-| `provider` | `gemini` | 初始语音服务，取 `gemini`、`qwen` 或 `gpt` |
+| `provider` | `gemini` | 初始语音服务，取 `gemini`、`doubao`、`qwen` 或 `gpt` |
+| `doubaoApiKeyEnv` | `VOLCENGINE_SPEECH_API_KEY` | 豆包语音密钥的凭证引用 |
+| `doubaoMode` | `duplex` | 豆包初始交互模式，`duplex` 为原生全双工，`turn` 为回合制 |
+\n| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | 初始豆包音色 |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | 百炼密钥的凭证引用 |
 | `qwenWorkspace` | 空 | 初始百炼业务空间 ID，选择千问时必填 |
 | `qwenRegion` | `cn-beijing` | 初始百炼地域，取 `cn-beijing` 或 `ap-southeast-1` |
@@ -165,6 +182,9 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 |---|---|---|
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`：设置字段的子集 | `{ ok, settings }` |
+| `PUT /api/dsh-livechat/doubao/key` | `{ key }` | 写入 `doubaoApiKeyEnv` 对应的凭证后返回 `{ ok }` |
+| `WS /api/dsh-livechat/screen/socket` | 本机已认证 WebSocket | Windows 系统选择器，选定后每条二进制消息含一帧 JPEG。断开即停止 |
+| `WS /api/dsh-livechat/doubao/socket` | 同源 WebSocket 升级 | 豆包双向语音、画面与会话事件 |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | 写入 `qwenApiKeyEnv` 指定的凭证后返回 `{ ok }` |
 | `WS /api/dsh-livechat/qwen/socket` | 同源 WebSocket 升级 | 百炼双向音频与会话事件 |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | 写入 `openaiApiKeyEnv` 指定的凭证后返回 `{ ok }` |
@@ -175,7 +195,7 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`：任务状态与 `seq` 之后的事件；没有新事件时至多等待 `wait` 毫秒（上限 25000） |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `start`、`add` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, gptModel, gptVoice, instructions, restoreMemory }`。
+- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, instructions, restoreMemory }`。
 - 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`request` 是开始该任务的对话消息的请求标识。
 - `work` 为 `{ phase, origin, instruction, progress, result?, jobs, seq }`，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`none`、`stopping`、`stuck`。
 - 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头。
@@ -185,7 +205,8 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 
 - 并入正在运行的回合的要求，发给智能体的文本以 `[voice assistant] ` 开头，主区把这段开头显示为「语音助手追加」标记。
 - 语音服务有时停止处理一条连接而不关闭它。用户说完话 6 秒内服务端没有任何反应时，通话改用新连接续接同一会话，并补发这段话（至多 15 秒）；两次这样的恢复至少间隔 30 秒。适用于 Gemini。
-- 后台通知与播报分开送达；一轮对话（用户开口、函数调用、助手作答）结束前不向语音模型送通知。
+- 原生全双工下，豆包在用户或助手说话期间也接收任务进度与结果，自主判断接话时机。结果可随时追问，插件不强制插播。
+- 回合制下，一轮交流结束且回复播放完毕后同步任务通知，双方安静时播报结果。两种模式都允许语音打断，屏幕共享独立控制。
 - 审批与回答在屏幕上进行，不支持语音批准。
 - 停止经核实后 3 秒内自行开始的回合会被取消：被结束的后台任务的完成通知会开启这样的回合。
 - 任务状态由主机进程跟踪，自该会话的「语音助手」页在本次运行中首次打开起；此前结束的任务不进入语音记录。
@@ -193,12 +214,15 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 - 千问按时间顺序载入标明发言方的历史记录。工作区的当前任务状态单独更新，历史记录在本次通话中保留。
 - OpenAI 的通话先使用服务端给出的全部候选地址；6 秒内未连通时改用其中的 TCP 候选重新连接，此后这个浏览器的通话直接使用 TCP 候选。
 - OpenAI 的单次通话至多 60 分钟；到期或连接中断后通话结束，再次拨打即建立新的模型会话，并按「记忆」带上之前的记录。
-- OpenAI 的用户语音转写晚于模型开口时，模型的话在记录中等待转写到达，至多 3 秒。
+- 豆包和 OpenAI 的用户语音转写晚于模型开口时，模型的话在记录中等待转写到达，至多 3 秒。
 - Gemini 短期令牌有效 30 分钟；连接到期或中断时以续连句柄恢复同一通话，至多重试 3 次。千问连接中断后通话结束，再次拨打即建立新的模型会话。
 - 回声消除由浏览器提供；外放时模型可能把自己的声音当作打断。
+- 豆包和千问的 WebSocket 中继使用桌面宿主提供的连接地址。浏览器版使用当前页面的同源地址。
 - 桌面应用内首次通话时，macOS 提示授予应用麦克风权限。
 
 ## 开发
+
+Windows 构建使用 Visual Studio 2022 C++ x64 工具和含 C++/WinRT 的 Windows SDK。独立包与 Toolkit 将 `native/capture.cpp` 编译为 `lib/dsh-screen-win32-x64.exe`。跨平台打包时用 `DSH_SCREEN_BINARY` 指定已编译的文件。非 Windows 构建未指定该文件时仅包含 Web 采集。组件的 `--self-test` 使用合成纹理，向标准输出写入 4 字节小端长度与 JPEG。
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

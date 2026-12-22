@@ -13,6 +13,7 @@ const STATUS: LiveStatus = {
   credentials: ['GOOGLE_API_KEY'],
   providers: {
     gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] },
+    doubao: { configured: false, credentials: ['VOLCENGINE_SPEECH_API_KEY'] },
     gpt: { configured: false, credentials: ['OPENAI_API_KEY'] },
   },
   tasks: true,
@@ -393,6 +394,33 @@ test('a command the workspace refuses is answered with its reason', async () => 
   assert.deepEqual(told(h), ['respond:start_task:The workspace did not take the request: tasks are not available in this composition'])
 })
 
+test('native Doubao receives every update during playback and user speech without a turn timer', async () => {
+  const h = await live({ status: async () => ({ ...STATUS, settings: { ...DEFAULT_SETTINGS, provider: 'doubao' } }) })
+  h.events().onUserUtterance('继续')
+  h.events().onAudio(Uint8Array.of(0, 0), 24000)
+  await h.push({ ...RUNNING, seq: 3 }, [event(2, 'progress', '读取'), event(3, 'progress', '整理')])
+  await h.push({ ...IDLE, seq: 4 }, [event(4, 'done', '完成', true)])
+  assert.deepEqual(told(h), ['note:Progress: 读取', 'note:Progress: 整理', 'note!:The work is finished. Result: 完成'])
+  assert.equal(h.controller.getSnapshot().speaking, true)
+  assert.equal(h.timers.length, 0)
+  h.events().onTurnComplete()
+  h.player.idle?.()
+  assert.equal(told(h).length, 3)
+})
+
+test('turn-based Doubao and other providers defer updates until an exchange ends', async () => {
+  for (const provider of ['doubao', 'gemini', 'qwen', 'gpt'] as const) {
+    const settings = { ...DEFAULT_SETTINGS, provider, doubaoMode: provider === 'doubao' ? 'turn' as const : 'duplex' as const }
+    const h = await live({ status: async () => ({ ...STATUS, settings }) })
+    h.events().onUserUtterance('继续')
+    await h.push(RUNNING, [event(1, 'progress', '读取')])
+    assert.deepEqual(told(h), [])
+    h.events().onTurnComplete()
+    assert.deepEqual(told(h), ['note:Progress: 读取'])
+    h.controller.stop()
+  }
+})
+
 test('a result is announced once the model and the user are silent', async () => {
   const h = await live()
   await h.push(RUNNING, [])
@@ -658,4 +686,67 @@ test('an announcement never carries background notes: they are handed over apart
     'note:The agent started working.\nThe user typed to the agent on screen: 顺便查一下数据源 (Background: do not mention it unless the user asks.)',
     'note!:The work is finished. Result: 读后感写好了',
   ])
+})
+
+test('screen belongs to one call, survives microphone mute and releases on stop or late permission', async () => {
+  let send!: (image: string) => void
+  let end!: () => void
+  let grant!: () => void
+  const frames: string[] = []
+  let stops = 0
+  const h = harness({
+    createScreen: () => ({
+      start: (frame, ended) => new Promise<void>((resolve) => { send = frame; end = ended; grant = resolve }),
+      stop: () => { stops++ },
+    }),
+    createSession: events => ({
+      start: () => events.onState('live'), stop: () => {},
+      framesPerMessage: 1,
+      sendAudio: (pcm) => { frames.push(String(pcm.length)) },
+      sendVideoFrame: (image) => { frames.push(image) },
+    }),
+  })
+  const c = h.controller
+  await c.start('s1')
+  h.frame()
+  assert.equal(c.getSnapshot().screen, 'off')
+  const sharing = c.shareScreen()
+  assert.equal(c.getSnapshot().screen, 'choosing')
+  grant()
+  await sharing
+  assert.equal(c.getSnapshot().screen, 'sharing')
+  c.setMuted(true)
+  h.frame()
+  send('one')
+  end()
+  send('late')
+  assert.equal(c.getSnapshot().screen, 'off')
+  const late = c.shareScreen()
+  await c.start('s2')
+  grant()
+  await late
+  send('stale')
+  assert.equal(c.getSnapshot().screen, 'off')
+  assert.deepEqual(frames, ['640', 'one'])
+  assert.equal(stops, 2)
+  c.stop()
+})
+
+test('screen denial leaves the call running and never starts another capture automatically', async () => {
+  let stops = 0
+  const h = harness({
+    createScreen: () => ({
+      start: async () => { throw new DOMException('Denied', 'NotAllowedError') },
+      stop: () => { stops++ },
+    }),
+    createSession: events => ({
+      start: () => events.onState('live'), stop: () => {}, sendVideoFrame: () => assert.fail(),
+    }),
+  })
+  await h.controller.start('s1')
+  await h.controller.shareScreen()
+  assert.equal(h.controller.getSnapshot().screen, 'denied')
+  assert.equal(h.controller.getSnapshot().phase, 'live')
+  assert.equal(stops, 1)
+  h.controller.stop()
 })

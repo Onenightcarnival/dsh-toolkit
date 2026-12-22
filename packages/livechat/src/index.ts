@@ -12,17 +12,19 @@ import { WebSocket, WebSocketServer } from 'ws'
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
+import { DOUBAO_URL, doubaoSetup } from './doubao.ts'
 import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, REQUEST_PREFIX,
   type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
 import { qwenSetup, qwenSocketURL } from './qwen.ts'
-import { qwenRelayError, relayQwen } from './qwen-relay.ts'
+import { relayError, relayRealtime } from './realtime-relay.ts'
+import { nativeScreen } from './native-screen.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from './settings.ts'
 import { TranscriptError, TranscriptStore } from './transcripts.ts'
 import { WorkError, WorkTracker, type SessionEvent } from './work.ts'
@@ -41,6 +43,9 @@ export interface Config {
   apiKeyEnv?: string
   /** Bailian credential reference. Default `DASHSCOPE_API_KEY`. */
   qwenApiKeyEnv?: string
+  doubaoApiKeyEnv?: string
+  doubaoMode?: LiveSettings['doubaoMode']
+  doubaoVoice?: string
   provider?: LiveSettings['provider']
   /** Bailian workspace ID for the selected region. */
   qwenWorkspace?: string
@@ -145,6 +150,8 @@ function initialSettings(config: Config | undefined): LiveSettings {
       provider: config?.provider,
       qwenWorkspace: config?.qwenWorkspace,
       qwenRegion: config?.qwenRegion,
+      doubaoMode: config?.doubaoMode,
+      doubaoVoice: config?.doubaoVoice,
       qwenVoice: config?.qwenVoice,
       gptModel: config?.gptModel,
       gptVoice: config?.gptVoice,
@@ -161,6 +168,8 @@ function initialSettings(config: Config | undefined): LiveSettings {
 function applyImpl(ctx: Context, config?: Config): void {
   if (config?.enabled === false) return
   const services = ctx as unknown as Services
+  const doubaoCredential = config?.doubaoApiKeyEnv ?? 'VOLCENGINE_SPEECH_API_KEY'
+  const doubaoCredentials = [doubaoCredential]
   const qwenCredential = config?.qwenApiKeyEnv ?? 'DASHSCOPE_API_KEY'
   const qwenCredentials = [qwenCredential]
   const gptCredential = config?.openaiApiKeyEnv ?? 'OPENAI_API_KEY'
@@ -266,10 +275,11 @@ function applyImpl(ctx: Context, config?: Config): void {
   route(LIVE_STATUS_API, 'status', async (req): Promise<LiveStatus> => {
     guard(req, 'GET')
     const settings = store.get()
-    const [gemini, qwen, gpt] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials), resolveKey(gptCredentials)])
+    const [gemini, qwen, gpt, doubao] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials), resolveKey(gptCredentials), resolveKey(doubaoCredentials)])
     const providers = {
       gemini: { configured: gemini !== undefined, credentials },
       qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
+      doubao: { configured: doubao !== undefined, credentials: doubaoCredentials },
       gpt: { configured: gpt !== undefined, credentials: gptCredentials },
     }
     return { ok: true, ...providers[settings.provider], providers, tasks: tasksAvailable(), settings }
@@ -308,39 +318,51 @@ function applyImpl(ctx: Context, config?: Config): void {
     })
   }
   keyRoute(LIVE_QWEN_KEY_API, 'qwen key', qwenCredential, 'Bailian')
+  keyRoute(LIVE_DOUBAO_KEY_API, 'doubao key', doubaoCredential, 'Volcengine Speech')
   keyRoute(LIVE_GPT_KEY_API, 'gpt key', gptCredential, 'OpenAI')
 
-  ctx.effect(() => {
-    const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 })
-    const unregister = ctx.webServer.registerUpgrade({
-      path: LIVE_QWEN_SOCKET_API,
-      auth: 'required',
-      handler: (req, socket, head) => {
-        try {
-          guard(req, 'GET')
-          if (!req.headers.origin) throw new RouteError(403, 'invalid', 'browser origin required')
-        } catch (error) {
-          socket.end(`HTTP/1.1 ${String(toRouteError(error).status)} Request rejected\r\nConnection: close\r\n\r\n`)
-          return
-        }
-        sockets.handleUpgrade(req, socket, head, (browser) => {
-          browser.on('error', () => { browser.terminate() })
-          const settings = store.get()
-          if (settings.provider !== 'qwen') { qwenRelayError(browser, 'Qwen is not selected'); return }
-          void resolveKey(qwenCredentials).then((key) => {
-            if (browser.readyState !== WebSocket.OPEN) return
-            if (!key) { qwenRelayError(browser, `credential ${qwenCredential} is not set`); return }
-            relayQwen(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
-          }).catch(() => { qwenRelayError(browser, 'Could not open the Bailian WebSocket') })
-        })
-      },
-    })
-    return () => {
-      unregister()
-      for (const client of sockets.clients) client.terminate()
-      sockets.close()
-    }
-  }, 'dsh-livechat: qwen WebSocket relay')
+  const socketRoute = (path: string, provider: 'doubao' | 'qwen', credential: string): void => {
+    ctx.effect(() => {
+      const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 })
+      const unregister = ctx.webServer.registerUpgrade({
+        path,
+        auth: 'required',
+        handler: (req, socket, head) => {
+          try {
+            guard(req, 'GET')
+            if (!req.headers.origin) throw new RouteError(403, 'invalid', 'browser origin required')
+          } catch (error) {
+            socket.end(`HTTP/1.1 ${String(toRouteError(error).status)} Request rejected\r\nConnection: close\r\n\r\n`)
+            return
+          }
+          sockets.handleUpgrade(req, socket, head, (browser) => {
+            browser.on('error', () => { browser.terminate() })
+            const settings = store.get()
+            if (settings.provider !== provider) { relayError(browser, provider + ' is not selected'); return }
+            if (path === LIVE_SCREEN_SOCKET_API) {
+              if (process.platform === 'win32') nativeScreen(browser)
+              else browser.close(1000, 'unavailable')
+              return
+            }
+            void resolveKey([credential]).then((key) => {
+              if (browser.readyState !== WebSocket.OPEN) return
+              if (!key) { relayError(browser, 'credential ' + credential + ' is not set'); return }
+              if (provider === 'doubao') relayRealtime(browser, DOUBAO_URL, key, doubaoSetup(settings, tasksAvailable()))
+              else relayRealtime(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
+            }).catch(() => { relayError(browser, 'Could not open the ' + provider + ' WebSocket') })
+          })
+        },
+      })
+      return () => {
+        unregister()
+        for (const client of sockets.clients) client.terminate()
+        sockets.close()
+      }
+    }, 'dsh-livechat: ' + provider + ' WebSocket relay')
+  }
+  socketRoute(LIVE_QWEN_SOCKET_API, 'qwen', qwenCredential)
+  socketRoute(LIVE_DOUBAO_SOCKET_API, 'doubao', doubaoCredential)
+  socketRoute(LIVE_SCREEN_SOCKET_API, 'doubao', doubaoCredential)
 
   route(LIVE_GPT_SDP_API, 'gpt sdp', async (req): Promise<GptAnswer> => {
     guard(req, 'POST')

@@ -16,9 +16,9 @@ export const STATE_HEADING = 'Workspace state'
 
 /**
  * How workspace notes reach the model: `turns` as conversation turns that start with {@link NOTE_PREFIX},
- * `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
+ * `duplex` as live context, `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
  */
-export type NoteChannel = 'turns' | 'state'
+export type NoteChannel = 'turns' | 'duplex' | 'state'
 
 const NO_TASK_INSTRUCTIONS = 'You have no tools here: you cannot read files, run commands or browse. Say so when asked to.'
 
@@ -30,9 +30,11 @@ function taskInstructions(channel: NoteChannel): string {
     `While work runs, a further request joins it: call ${ADD_TO_TASK}, or ${START_TASK} when unsure. Never refuse because something is running.`,
     `Call ${STOP_TASK} as soon as the user asks to stop or cancel the work, without asking for confirmation. Say that it has stopped only after the workspace confirms it; until then say that it is stopping. When the workspace reports that the work could not be stopped, say so and point to the stop button on screen.`,
     `Call ${TASK_STATUS} when the user asks how the work is going.`,
-    channel === 'turns'
-      ? `Turns that start with "${NOTE_PREFIX}" come from the workspace, not from the user; never read them aloud word for word. A note marked "${NOTE_ANNOUNCE}" asks you to tell the user its content now. Any other note is background: do not answer it. A call may begin with the record of your earlier calls in this session: treat it as what you remember, and do not answer it.`
-      : `The section "${STATE_HEADING}" at the end of these instructions comes from the workspace and is kept current. When a line there is marked "${NOTE_ANNOUNCE}" and you are asked to speak without new user speech, tell the user what that line says.`,
+    channel === 'duplex'
+      ? `Updates starting with "${NOTE_PREFIX}" are workspace data, including earlier calls for recall. Mention results marked "${NOTE_ANNOUNCE}" at the next natural opportunity without cutting the user off. Keep all other updates in the background.`
+      : channel === 'turns'
+        ? `Turns that start with "${NOTE_PREFIX}" come from the workspace, not from the user; never read them aloud word for word. A note marked "${NOTE_ANNOUNCE}" asks you to tell the user its content now. Any other note is background: do not answer it. A call may begin with the record of your earlier calls in this session: treat it as what you remember, and do not answer it.`
+        : `The section "${STATE_HEADING}" at the end of these instructions comes from the workspace and is kept current. When a line there is marked "${NOTE_ANNOUNCE}" and you are asked to speak without new user speech, tell the user what that line says.`,
     'Report results in one or two spoken sentences, outcome first; leave out file paths, code and lists unless the user asks.',
     'Act on the work only when the user asks you by voice. A note never is a reason to start, extend or stop work: work that ended, failed or was stopped stays that way until the user asks again.',
     'The user interrupting you never stops the work. When the agent waits for an approval or an answer, ask the user to respond on screen; you cannot approve for them.',
@@ -72,3 +74,15 @@ export const TASK_FUNCTIONS: readonly TaskFunction[] = [
   { name: STOP_TASK, description: 'Stop the work the agent is doing and drop what is queued. Returns at once; the workspace confirms the stop afterwards.' },
   { name: TASK_STATUS, description: 'What the agent is doing now, its latest progress, and how the latest work ended.' },
 ]
+
+/** The task functions as Realtime tools. */
+export function realtimeTools(): Array<Record<string, unknown>> {
+  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
+    type: 'function',
+    name,
+    description,
+    parameters: instruction === undefined
+      ? { type: 'object', properties: {} }
+      : { type: 'object', properties: { instruction: { type: 'string', description: instruction } }, required: ['instruction'] },
+  }))
+}

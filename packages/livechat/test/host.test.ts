@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createToken, GeminiError, setupMessage, socketURL } from '../src/gemini.ts'
-import { DEFAULT_SETTINGS as DEFAULTS } from '../src/protocol.ts'
+import { DEFAULT_SETTINGS as DEFAULTS, interactionMode } from '../src/protocol.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from '../src/settings.ts'
 import { parseEntry, TranscriptError, TranscriptStore } from '../src/transcripts.ts'
 
@@ -147,6 +147,30 @@ test('TranscriptStore appends and reads per session and rejects bad input', () =
     }
     store.append('s-3', [action, { kind: 'call', event: 'end', time: 11 }])
     assert.deepEqual(store.read('s-3').map(entry => 'kind' in entry ? entry.kind : 'speech'), ['action', 'call'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('interaction mode defaults, validation and persistence across providers', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-livechat-'))
+  const file = join(dir, 'settings.json')
+  try {
+    writeFileSync(file, '{"provider":"doubao"}')
+    const store = new SettingsStore(file, DEFAULTS)
+    assert.equal(interactionMode(store.get()), 'duplex')
+    for (const provider of ['qwen', 'gemini', 'gpt']) {
+      const settings = store.save({ provider, qwenWorkspace: 'ws-test' })
+      assert.equal(interactionMode(settings), 'turn')
+      assert.equal(settings.doubaoMode, 'duplex')
+    }
+    assert.equal(interactionMode(store.save({ provider: 'doubao' })), 'duplex')
+    store.save({ doubaoMode: 'turn' })
+    store.save({ provider: 'gpt' })
+    const restored = new SettingsStore(file, DEFAULTS)
+    assert.equal(interactionMode(restored.save({ provider: 'doubao' })), 'turn')
+    assert.throws(() => restored.save({ doubaoMode: 'unknown' }), SettingsError)
+    assert.equal(interactionMode(restored.get()), 'turn')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

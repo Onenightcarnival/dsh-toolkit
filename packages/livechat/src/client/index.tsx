@@ -10,12 +10,16 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import { MicCapture } from '../../../voice/src/client/capture.ts'
 import { PcmPlayer } from '../../../voice/src/client/player.ts'
 import { ADDED_MARK, REQUEST_PREFIX } from '../protocol.ts'
+import { plainText } from '../text.ts'
 import { liveApi } from './api.ts'
 import { LiveController, type Observable, type SessionEvents } from './controller.ts'
 import { LiveButton } from './LiveButton.tsx'
 import { LivePanel } from './LivePanel.tsx'
 import { LivePill } from './LivePill.tsx'
 import { LiveSession, type SocketLike } from './live-session.ts'
+import { DoubaoSession } from './doubao-session.ts'
+import { WindowsScreen } from './windows-screen.ts'
+import { DisplayCapture } from './screen.ts'
 import { QwenSession } from './qwen-session.ts'
 import { RealtimeSession } from './realtime-session.ts'
 import { LiveSettingsPage } from './LiveSettingsPage.tsx'
@@ -157,11 +161,26 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => services.locale.register(NS, { zh, en }), 'dsh-livechat: dictionaries')
   const t = services.locale.bind(NS)
 
+  const windowsDesktop = globalThis.location?.protocol === 'dsh-app:' && navigator.userAgent.includes('Windows')
+  const displayCapture = typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function' ? () => new DisplayCapture() : undefined
   const controller = new LiveController({
+    announcement: (event) => {
+      const detail = plainText(event.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+      switch (event.kind) {
+        case 'done': return [t('work.done'), detail].filter(Boolean).join(' ')
+        case 'failed': return t('work.failed', { detail })
+        case 'stopped': return t('work.stopped')
+        case 'stuck': return t('work.stuck')
+        case 'waiting': return t('work.waiting')
+        default: return undefined
+      }
+    },
+    createScreen: windowsDesktop ? () => new WindowsScreen() : displayCapture,
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
     createSession: (events, provider) => {
       if (provider === 'gpt') return realtimeSession(events)
+      if (provider === 'doubao') return new DoubaoSession(events)
       if (provider === 'qwen') return new QwenSession(events)
       return new LiveSession({
         ...events,

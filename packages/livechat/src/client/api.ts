@@ -1,5 +1,5 @@
 import {
-  LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
+  LIVE_DOUBAO_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
   LIVE_TRANSCRIPT_API, LIVE_WORK_API,
   type GptAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkAction, type WorkOrigin,
@@ -8,10 +8,9 @@ import {
 export interface LiveApi {
   status(): Promise<LiveStatus>
   token(): Promise<LiveToken>
-  saveQwenKey(key: string): Promise<void>
+  saveKey(provider: 'qwen' | 'gpt' | 'doubao', key: string): Promise<void>
   /** The SDP answer of an OpenAI Realtime call. */
   gptAnswer(this: void, sdp: string, signal: AbortSignal): Promise<string>
-  saveGptKey(key: string): Promise<void>
   saveSettings(patch: Partial<LiveSettings>): Promise<LiveSettings>
   transcript(session: string): Promise<readonly RecordEntry[]>
   clearTranscript(session: string): Promise<void>
@@ -38,15 +37,13 @@ const JSON_HEADERS = { 'content-type': 'application/json' }
 export const liveApi: LiveApi = {
   status: async () => await request<LiveStatus>(LIVE_STATUS_API),
   token: async () => await request<LiveToken>(LIVE_TOKEN_API, { method: 'POST' }),
-  saveQwenKey: async (key) => {
-    await request<{ ok: true }>(LIVE_QWEN_KEY_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
+  saveKey: async (provider, key) => {
+    const routes = { doubao: LIVE_DOUBAO_KEY_API, qwen: LIVE_QWEN_KEY_API, gpt: LIVE_GPT_KEY_API }
+    await request<{ ok: true }>(routes[provider], { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },
   gptAnswer: async (sdp, signal) => {
     const body = await request<GptAnswer>(LIVE_GPT_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp }), signal })
     return body.sdp
-  },
-  saveGptKey: async (key) => {
-    await request<{ ok: true }>(LIVE_GPT_KEY_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },
   saveSettings: async (patch) => {
     const body = await request<LiveSettingsResponse>(LIVE_SETTINGS_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(patch) })

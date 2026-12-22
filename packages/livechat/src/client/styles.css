@@ -15,9 +15,12 @@
 .dsh-livechat-text { flex: 1; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .dsh-livechat .dsh-livechat-jump { flex: none; padding: 0 6px; border: 0; border-radius: 6px; font-size: 13px; color: inherit; opacity: 0.7; }
 .dsh-livechat .dsh-livechat-jump:hover { opacity: 1; background: rgba(127, 127, 127, 0.2); }
+.dsh-livechat-screen { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; line-height: 1.5; color: var(--dsw-alias-label-secondary, inherit); }
+.dsh-livechat-screen[data-screen='sharing'] { color: var(--dsw-alias-label-accent, #4d6bfe); }
+.dsh-livechat-screen button { flex: none; }
 .dsh-livechat-bar { display: flex; align-items: center; gap: 10px; min-height: 34px; }
 .dsh-livechat-status { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; opacity: 0.8; }
-.dsh-livechat-status[data-error='true'] { color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; white-space: normal; }
+.dsh-livechat-status[data-error='true'] { overflow-wrap: anywhere; color: var(--dsw-alias-label-danger, #e5484d); opacity: 1; white-space: normal; }
 .dsh-livechat-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 99px; background: rgba(127, 127, 127, 0.55); vertical-align: middle; }
 .dsh-livechat[data-phase='live'] .dsh-livechat-dot { background: #32c56c; }
 .dsh-livechat[data-phase='live'][data-speaking='true'] .dsh-livechat-dot { animation: dsh-livechat-pulse 1s ease-in-out infinite; }

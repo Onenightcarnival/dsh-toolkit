@@ -130,7 +130,7 @@ toolkit 模块入口：
 | `src/client/pins.ts` | 宿主侧栏固定状态与已保存集合的双向同步 |
 | `src/client/section-icons.tsx` | 可观测、环境依赖、本机日志设置页的导航图标（`settings.section.icon` 槽位，按设置页 id 注册） |
 | `src/typert.ts` | 以集成包名注册 OTel typert 清单 |
-| `build.mjs` | 十四个模块源码的宿主与客户端构建；技能文件以文本载入 |
+| `build.mjs` | 十四个模块的宿主、客户端、技能文本和 [Windows 屏幕采集组件](../livechat/README.zh.md#开发) |
 
 ## 许可
 

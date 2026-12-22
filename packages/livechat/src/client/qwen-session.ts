@@ -1,4 +1,5 @@
 import { LIVE_QWEN_SOCKET_API, type LiveFunctionCall } from '../protocol.ts'
+import { relayUrl } from './relay-socket.ts'
 import { base64ToBytes, bytesToBase64 } from './base64.ts'
 import type { SessionEvents, SessionLike, SessionNote } from './controller.ts'
 import { type MemoryTurn, withState } from './notes.ts'
@@ -51,7 +52,7 @@ export class QwenSession implements SessionLike {
   /** The state section carries an announcement to withdraw once it is spoken. */
   private announced?: string
 
-  constructor(private readonly events: SessionEvents, private readonly open = () => new WebSocket(LIVE_QWEN_SOCKET_API)) {}
+  constructor(private readonly events: SessionEvents, private readonly open = () => new WebSocket(relayUrl(LIVE_QWEN_SOCKET_API))) {}
 
   start(): void {
     try {

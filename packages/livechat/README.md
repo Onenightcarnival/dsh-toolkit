@@ -2,7 +2,20 @@
 
 **English** | [中文](README.zh.md)
 
-Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
+Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
+
+## Doubao calls and screen sharing
+
+1. In Settings → Voice assistant, select Volcengine · Doubao SeedRealtime.
+2. Check that SeedRealtime 1.0 is enabled in [Activation management](https://console.volcengine.com/speech/new/setting/activate). Select the same project in [Speech API keys](https://console.volcengine.com/speech/new/setting/apikeys), enter its key in Voice assistant settings and save. Configured means the host can resolve the key. The service checks access when the call connects.
+3. Start a call and choose Share screen. On Windows Desktop, select one window or monitor in the Windows picker. The web client uses its browser’s built-in picker.
+4. Cancel selection or stop sharing in the panel or the session header when collapsed. Muting affects the microphone alone. Stopping sharing keeps the call open. Hanging up or switching sessions ends sharing. Each new call requires a fresh selection.
+
+Windows Desktop includes an x64 helper using Windows Graphics Capture and Direct3D 11. It starts on request and sends frames only after selection. Closing the source, disconnecting or stopping sharing ends the helper independently of voice. The system capture border retains its default setting.
+
+Sharing starts off. The local relay sends the selected view to Volcengine without system audio. JPEG frames preserve the aspect ratio with a maximum long edge of 1280 and short edge of 720 pixels, at most twice a second. Unchanged frames refresh every five seconds while the source produces frames. The plugin stores no images. Transcripts can contain details from the screen. The workspace agent receives text instructions only.
+
+The [SeedRealtime protocol](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh) uses WebSocket and model version `1.3.0.0`. Mono PCM16 input uses 16 kHz in 20 ms packets. Output uses 24 kHz. Server cancellation clears queued playback. A disconnected call requires redialing.
 
 ## Three parties
 
@@ -42,7 +55,7 @@ Turn detection, interruption and replies are done by the model on the server. On
 
 | Step | Behavior |
 |---|---|
-| Result | When a task the voice assistant handed over ends, it tells the outcome once neither side is speaking. An outcome that arrives outside a call is told when the next call of the session connects |
+| Result | The interaction mode controls delivery of voice task results. Results received outside a call are shared on the next call in that session |
 | Tasks the user starts | Messages the user sends in the conversation and their outcomes reach the voice assistant as background notes. It does not bring them up; it answers when asked |
 | Origin | Decided per turn: a turn the voice assistant gave an instruction to is the assistant's; a turn a typed message opened is the user's; a turn no message opened, such as one that starts by itself when a background job ends, keeps the origin of the turn before it. A queued message becomes a turn of its own after the turn before it ends, and each outcome is reported apart |
 | Approval or question | Handled in the conversation; the call is not affected. When a task the voice assistant handed over waits for a response, it reminds the user to look at the screen |
@@ -80,7 +93,7 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 
 When a call connects, the latest part of the session's record (at most 60 entries and 8000 characters) is handed to the voice model in its original order; the model does not reply to it. Utterances keep their side; commands and task changes are given as workspace notes. A reconnection during a call uses the provider's resumption handle and hands nothing over again. Memory is kept per session.
 
-Memory applies with Gemini, Qwen and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
+Memory applies with Doubao, Gemini, Qwen and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
 
 ## States
 
@@ -99,9 +112,9 @@ When the connection fails, the key is not configured or the microphone is unavai
 
 | Data | Destination |
 |---|---|
-| Microphone audio | Qwen audio goes through the local host relay to Bailian. Gemini and OpenAI receive audio directly from the browser |
-| Model speech and transcripts | Qwen replies arrive through the local relay. Gemini and OpenAI reply directly to the browser |
-| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. The host authenticates the Bailian WebSocket handshake or the OpenAI WebRTC SDP exchange |
+| Microphone audio | Doubao and Qwen audio go through the local relay to Volcengine and Bailian respectively. Gemini and OpenAI receive audio directly from the browser |
+| Model speech and transcripts | Doubao and Qwen replies arrive through the local relay. Gemini and OpenAI reply directly to the browser |
+| Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. The host authenticates the Volcengine or Bailian WebSocket handshake or the OpenAI WebRTC SDP exchange |
 | Voice record | Stored locally in `$DSH_HOME/livechat/transcripts/`; audio is not written to disk |
 | Task instruction | Worded by the voice model from the call and sent to the model the session's agent runs on |
 | Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters |
@@ -113,11 +126,12 @@ Settings → Voice assistant. A saved change applies to the next call.
 
 | Item | Content |
 |---|---|
-| Voice provider | Google Gemini Live (default), Alibaba Cloud Model Studio or OpenAI GPT Realtime |
-| Service key | Credential availability for the selected provider. Enter the Qwen or OpenAI API key here and select Save to write it to the host credential store. Leave the field blank to keep the current key. Set the Gemini key on the Google provider in `dsh` |
+| Voice provider | Google Gemini Live (default), Doubao SeedRealtime, Alibaba Cloud Model Studio or OpenAI GPT Realtime |
+| Interaction mode | Doubao defaults to Native full duplex and also offers Turn-based. Gemini, Qwen and OpenAI use Turn-based only. Switching providers preserves the Doubao preference |
+| Service key | Credential availability for the selected provider. Enter the Volcengine Speech, Qwen or OpenAI API key here and select Save to write it to the host credential store. Leave the field blank to keep the current key. Set the Gemini key on the Google provider in `dsh` |
 | Model Studio workspace and region | For Qwen, enter the workspace ID and select its region (Beijing or Singapore). Use an API key for that workspace. The host also reads the configured credential reference from the environment |
-| Model | Gemini model code (default `gemini-4-live`), the fixed Qwen model `qwen3.8-omni-flash-realtime`, or the OpenAI model (default `gpt-realtime-2.1`) |
-| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini, `longanlingxin` for Qwen and `marin` for OpenAI |
+| Model | Gemini model code (default `gemini-4-live`), the fixed Doubao model `Doubao-Seed-Realtime-1.0`, the fixed Qwen model `qwen3.8-omni-flash-realtime`, or the OpenAI model (default `gpt-realtime-2.1`) |
+| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini, `zh_female_vv_jupiter_bigtts` for Doubao, `longanlingxin` for Qwen and `marin` for OpenAI |
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
@@ -134,7 +148,10 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | Field | Default | Meaning |
 |---|---|---|
 | `enabled` | `true` | Master switch |
-| `provider` | `gemini` | Initial voice provider: `gemini`, `qwen` or `gpt` |
+| `provider` | `gemini` | Initial voice provider: `gemini`, `doubao`, `qwen` or `gpt` |
+| `doubaoApiKeyEnv` | `VOLCENGINE_SPEECH_API_KEY` | Volcengine Speech credential reference |
+| `doubaoMode` | `duplex` | Initial Doubao mode, `duplex` for native full duplex or `turn` for turn-based |
+\n| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | Initial Doubao voice |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | Qwen credential reference |
 | `qwenWorkspace` | empty | Initial Bailian workspace ID, required for Qwen |
 | `qwenRegion` | `cn-beijing` | Initial Bailian region, `cn-beijing` or `ap-southeast-1` |
@@ -165,6 +182,9 @@ Local routes; they accept only same-origin requests with a browser session on a 
 |---|---|---|
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`: a subset of the settings fields | `{ ok, settings }` |
+| `PUT /api/dsh-livechat/doubao/key` | `{ key }` | `{ ok }` after storing the key under `doubaoApiKeyEnv` |
+| `WS /api/dsh-livechat/screen/socket` | Authenticated loopback WebSocket | Windows picker and one JPEG per binary message after selection. Disconnecting ends capture |
+| `WS /api/dsh-livechat/doubao/socket` | Same-origin WebSocket upgrade | Doubao duplex audio, screen frames and session events |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | `{ ok }` after storing the key under `qwenApiKeyEnv` |
 | `WS /api/dsh-livechat/qwen/socket` | Same-origin WebSocket upgrade | Bidirectional Bailian audio and session events |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | `{ ok }` after writing the credential `openaiApiKeyEnv` names |
@@ -175,7 +195,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `start`, `add` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, gptModel, gptVoice, instructions, restoreMemory }`.
+- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, instructions, restoreMemory }`.
 - A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. `request` is the request id of the conversation message that began the task.
 - `work` is `{ phase, origin, instruction, progress, result?, jobs, seq }` with `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `none`, `stopping` or `stuck`.
 - The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`.
@@ -185,7 +205,8 @@ Local routes; they accept only same-origin requests with a browser session on a 
 
 - The text of a requirement that joins a running turn reaches the agent headed by `[voice assistant] `; the conversation shows that head as the "Added by the voice assistant" mark.
 - The voice provider at times stops processing a connection without closing it. When the server shows no reaction within 6 seconds after the user stops speaking, the call continues the same session on a new connection and sends that speech again (at most 15 seconds); two such recoveries are at least 30 seconds apart. Applies to Gemini.
-- Background notes and announcements are delivered apart; no note reaches the voice model before an exchange (the user speaks, a function call, the assistant answers) has ended.
+- In native full duplex, Doubao receives task updates and results even while either side speaks. It decides when to respond. You can ask about a result even if it remains unspoken.
+- In turn-based mode, updates wait for the exchange and playback to finish. Results play when both sides are quiet. Both modes support interruption and independent screen sharing controls.
 - Approvals and answers are given on screen, not by voice.
 - A turn that opens by itself within 3 seconds after a confirmed stop is cancelled: a killed background job's completion notice opens one.
 - The host process follows a session's tasks from the first time its "Voice assistant" page opens in that run; a task that ended before does not enter the voice record.
@@ -193,12 +214,15 @@ Local routes; they accept only same-origin requests with a browser session on a 
 - Qwen loads earlier entries in chronological order with role labels. The current workspace state updates independently and the earlier record stays available throughout the call.
 - An OpenAI call first uses every candidate address the service offers; when it is not connected within 6 seconds it connects again over the TCP candidates only, and later calls of this browser start that way.
 - One OpenAI call lasts at most 60 minutes; when it expires or its connection drops the call ends. Another call opens a new model session and takes the earlier record as described under "Memory".
-- When the transcript of the user's speech arrives after the OpenAI model starts to speak, the model's text waits for it in the record, at most 3 seconds.
+- When the transcript of the user's speech arrives after Doubao or OpenAI starts to speak, the model's text waits for it in the record, at most 3 seconds.
 - Gemini's short-lived token is valid for 30 minutes; when a connection expires or drops, the same call is restored with its resumption handle, with at most 3 retries. A disconnected Qwen call ends. Start another call to open a new model session.
 - Echo cancellation is the browser's; on loudspeakers the model may take its own voice for an interruption.
+- The Doubao and Qwen WebSocket relays use the desktop host’s stream address in the desktop app and the page origin in the browser.
 - In the desktop app, macOS asks to grant the app microphone access on the first call.
 
 ## Development
+
+Windows builds require Visual Studio 2022 C++ x64 tools and a Windows SDK with C++/WinRT. The standalone and Toolkit builds compile `native/capture.cpp` to `lib/dsh-screen-win32-x64.exe`. Cross-platform packaging takes a prebuilt helper from `DSH_SCREEN_BINARY`. Non-Windows builds without it include web capture only. The helper’s `--self-test` uses a synthetic texture and writes a four-byte little-endian length followed by a JPEG to stdout.
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

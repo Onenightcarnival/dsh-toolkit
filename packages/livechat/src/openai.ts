@@ -1,5 +1,5 @@
 /** OpenAI Realtime on the host: the session a call opens with and the SDP exchange that opens it. */
-import { liveInstructions, TASK_FUNCTIONS } from './instructions.ts'
+import { liveInstructions, realtimeTools } from './instructions.ts'
 import type { LiveSettings } from './protocol.ts'
 
 export class OpenAIError extends Error {
@@ -18,18 +18,6 @@ function refusal(status: number, body: string, key: string): string {
   return parts.join(' · ')
 }
 
-/** The task functions as Realtime tools. */
-function tools(): Array<Record<string, unknown>> {
-  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
-    type: 'function',
-    name,
-    description,
-    parameters: instruction === undefined
-      ? { type: 'object', properties: {} }
-      : { type: 'object', properties: { instruction: { type: 'string', description: instruction } }, required: ['instruction'] },
-  }))
-}
-
 /**
  * The session a call opens with: speech in and out, both transcripts, server-side turn detection.
  * @param settings - model, voice and extra instructions.
@@ -45,7 +33,7 @@ export function realtimeSession(settings: LiveSettings, tasks: boolean): Record<
       input: { transcription: { model: 'gpt-4o-mini-transcribe' }, turn_detection: { type: 'server_vad' }, noise_reduction: { type: 'near_field' } },
       output: { voice: settings.gptVoice },
     },
-    ...(tasks ? { tools: tools(), tool_choice: 'auto' } : {}),
+    ...(tasks ? { tools: realtimeTools(), tool_choice: 'auto' } : {}),
   }
 }
 

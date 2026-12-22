@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactElement } from 'react'
 import type { LiveCallState, LiveController, LiveEntry } from './controller.ts'
 import { plainText } from '../text.ts'
-import type { LiveKey, Translate } from './locales.ts'
+import { connectionErrorKey, type LiveKey, type Translate } from './locales.ts'
 import { WorkStrip } from './WorkStrip.tsx'
 
 export interface LivePanelProps {
@@ -119,9 +119,13 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
     return () => { clearTimeout(timer) }
   }, [focus?.serial, entries.length])
 
+  const selecting = state.screen === 'choosing'
   const shown: LiveCallState = active ? state : { ...state, phase: 'idle', muted: false, speaking: false }
   const failure = state.error === undefined || active || state.error.code === 'work' ? undefined : state.error
-  const status = failure === undefined ? t(statusKey(shown)) : t(`error.${failure.code}` satisfies LiveKey, { detail: failure.detail })
+  const status = failure === undefined ? t(statusKey(shown)) : t(
+    failure.code === 'connection' ? connectionErrorKey(failure.detail) : `error.${failure.code}`,
+    { detail: failure.detail },
+  )
 
   return (
     <div className="dsh-livechat" data-phase={shown.phase} data-speaking={shown.speaking}>
@@ -130,6 +134,21 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
         {entries.map((entry, index) => <Row key={'id' in entry ? entry.id : String(index)} entry={entry} t={t} flash={flash} jump={jump} />)}
       </div>
       <WorkStrip sessionId={sessionId} t={t} controller={controller} state={state} />
+      {active && state.screen && (
+        <div className="dsh-livechat-screen" data-screen={state.screen}>
+          <span role="status">{t(`screen.${state.screen}`)}</span>
+          {state.screen !== 'unavailable' && (
+            <button type="button"
+              data-kind={state.screen === 'sharing' ? 'stop' : undefined}
+              onClick={() => {
+                if (selecting || state.screen === 'sharing') controller.stopSharing()
+                else void controller.shareScreen()
+              }}>
+              {t(selecting ? 'screen.cancel' : state.screen === 'sharing' ? 'screen.stop' : 'screen.start')}
+            </button>
+          )}
+        </div>
+      )}
       <div className="dsh-livechat-bar">
         <span className="dsh-livechat-status" role="status" data-error={failure !== undefined}>
           {active && <span className="dsh-livechat-dot" />}

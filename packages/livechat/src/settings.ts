@@ -40,7 +40,9 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
   const provider = raw.provider ?? defaults.provider
-  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt') throw new SettingsError('provider', 'unknown voice provider')
+  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
+  const doubaoMode = raw.doubaoMode ?? defaults.doubaoMode
+  if (doubaoMode !== 'duplex' && doubaoMode !== 'turn') throw new SettingsError('doubaoMode', 'unknown Doubao interaction mode')
   const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
   if (qwenRegion !== 'cn-beijing' && qwenRegion !== 'ap-southeast-1') throw new SettingsError('qwenRegion', 'unknown Qwen region')
   const qwenWorkspace = raw.qwenWorkspace ?? defaults.qwenWorkspace
@@ -51,7 +53,8 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
   const restoreMemory = raw.restoreMemory ?? defaults.restoreMemory
   if (typeof restoreMemory !== 'boolean') throw new SettingsError('restoreMemory', 'restoreMemory must be a boolean')
   return {
-    provider, qwenRegion, qwenWorkspace, restoreMemory,
+    provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory,
+    doubaoVoice: token('doubaoVoice', raw.doubaoVoice ?? defaults.doubaoVoice),
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     gptModel: token('gptModel', raw.gptModel ?? defaults.gptModel),
     gptVoice: token('gptVoice', raw.gptVoice ?? defaults.gptVoice),

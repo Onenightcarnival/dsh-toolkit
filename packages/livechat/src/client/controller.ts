@@ -7,16 +7,16 @@
  *
  * The session's work is read from the host for every session with a mounted
  * control. In a call the model commands it through functions that return at
- * once, and learns of its changes through workspace notes: background notes
- * while the model is silent, announcements once the user is silent too.
+ * once. Workspace notes follow the interaction mode of the active call.
  * A call starts with the latest part of the record as the model's memory.
  */
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
   ADD_TO_TASK, MAX_WORK_WAIT_MS, START_TASK, STOP_TASK, TASK_STATUS,
-  type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkAction, type WorkEvent,
+  interactionMode, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkAction, type WorkEvent,
   type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
+import { captureFailure, type ScreenCapture, type ScreenFailure } from './screen.ts'
 import { floatToPcm16 } from './base64.ts'
 import { INPUT_SAMPLE_RATE, type LiveSessionDeps, type LiveState } from './live-session.ts'
 import { commandReply, describeWork, memoryTurns, noteOf, type MemoryTurn, type WorkspaceNote } from './notes.ts'
@@ -66,13 +66,15 @@ export interface SessionNote extends WorkspaceNote {
 export interface SessionLike {
   start(): void
   stop(): void
+  readonly framesPerMessage?: number
+  sendVideoFrame?(image: string): void
   sendAudio?(pcm: Uint8Array): void
   pauseAudio?(): void
   setMuted?(muted: boolean): void
   /** Answer a function call of the model. */
   respond?(call: LiveFunctionCall, response: Record<string, unknown>): void
   /** Hand the model a workspace note; false when it cannot take one now. */
-  note?(note: SessionNote): boolean
+  note?(note: SessionNote, mode: InteractionMode): boolean
   /** Hand the model earlier conversation turns as its memory; false when it cannot take them now. */
   seed?(turns: readonly MemoryTurn[]): boolean
   /** The memory's workspace notes come as `note` turns of their own instead of inside the user's turns. */
@@ -87,6 +89,8 @@ export type SessionEvents = Pick<LiveSessionDeps, 'onState' | 'onAudio' | 'onInt
 }
 
 export interface LiveDeps {
+  announcement?(event: WorkEvent): string | undefined
+  createScreen?(): ScreenCapture
   createCapture(): CaptureLike
   /** @param onIdle - called when queued audio finishes playing. */
   createPlayer(onIdle: () => void): PlayerLike
@@ -140,6 +144,7 @@ export interface LiveCallState {
   readonly sessionId?: string
   /** The microphone is not sent. */
   readonly muted: boolean
+  readonly screen?: 'off' | 'choosing' | 'sharing' | ScreenFailure
   /** Reply audio is playing. */
   readonly speaking: boolean
   /** Latest failure; cleared when a call starts. */
@@ -173,6 +178,7 @@ export class LiveController implements Observable<LiveCallState> {
   private run = 0
   private capture: CaptureLike | undefined
   private player: PlayerLike | undefined
+  private screen?: ScreenCapture
   private session: SessionLike | undefined
   private pending: Uint8Array[] = []
   private readonly transcriptLoads = new Map<string, Promise<void>>()
@@ -182,22 +188,20 @@ export class LiveController implements Observable<LiveCallState> {
   private readonly watches = new Map<string, AbortController>()
   /** `seq` of the latest work event the model learned through a function reply, per session. */
   private readonly known = new Map<string, number>()
-  /** Announcement that found no call, per session; spoken when the next call is live. */
+  /** Announcement that found no call, per session; delivered when the next call is live. */
   private readonly unannounced = new Map<string, WorkspaceNote>()
   /** Work commands run one after another; work events are handled after the commands sent before them. */
   private commands: Promise<void> = Promise.resolve()
   /** The call's model takes tasks. */
   private tasks = false
+  private mode: InteractionMode = 'turn'
   /** The call starts with the session's earlier record. */
   private restore = false
   /** The call reached the model at least once. */
   private connected = false
   /** Notes waiting for the model, oldest first. */
   private notes: QueuedNote[] = []
-  /**
-   * An exchange is open: the user spoke, the model called a function or is speaking, and the model's turn has not completed.
-   * A note handed over meanwhile would break the reply in the making.
-   */
+  /** Turn-based delivery waits until the exchange has ended. */
   private exchangeOpen = false
   private exchangeAt = 0
   /** Function calls of the model that are not answered yet. */
@@ -293,6 +297,7 @@ export class LiveController implements Observable<LiveCallState> {
       return
     }
     this.tasks = status.tasks
+    this.mode = interactionMode(status.settings)
     this.restore = status.settings.restoreMemory
     this.connected = false
     this.syncWatch(sessionId)
@@ -482,17 +487,17 @@ export class LiveController implements Observable<LiveCallState> {
       if (event.kind === 'started') this.unannounced.delete(sessionId)
       if (event.seq <= known) continue
       const note = noteOf(event)
-      if (note !== undefined) this.deliver(sessionId, { ...note, progress: event.kind === 'progress' })
+      if (note !== undefined) this.deliver(sessionId, { ...note, spoken: note.announce ? this.deps.announcement?.(event) : undefined, progress: event.kind === 'progress' })
     }
   }
 
   /** Queue a note for the session's call, or keep an announcement for its next call. */
   private deliver(sessionId: string, note: QueuedNote): void {
     if (this.state.sessionId !== sessionId || !this.tasks) {
-      if (note.announce) this.unannounced.set(sessionId, { text: note.text, announce: true })
+      if (note.announce) this.unannounced.set(sessionId, note)
       return
     }
-    if (note.progress) {
+    if (note.progress && this.mode === 'turn') {
       if (this.deps.now() - this.progressNoteAt < PROGRESS_NOTE_MS) return
       this.progressNoteAt = this.deps.now()
     }
@@ -502,6 +507,7 @@ export class LiveController implements Observable<LiveCallState> {
 
   /** Either side took part in an exchange. */
   private exchange(): void {
+    if (this.mode === 'duplex') return
     this.exchangeOpen = true
     this.exchangeAt = this.deps.now()
   }
@@ -511,25 +517,25 @@ export class LiveController implements Observable<LiveCallState> {
     this.exchange()
   }
 
-  /**
-   * Hand queued notes to the model once no exchange is open and its speech has played; announcements also wait for
-   * the user to be silent for {@link USER_QUIET_MS}.
-   */
   private flushNotes(): void {
     this.cancelFlush?.()
     this.cancelFlush = undefined
-    const { sessionId } = this.state
-    if (this.notes.length === 0 || sessionId === undefined) return
+    const { sessionId, phase } = this.state
+    if (this.notes.length === 0 || sessionId === undefined || phase !== 'live') return
+    const count = this.mode === 'duplex' ? this.notes.length : this.readyTurnNotes()
+    if (this.session?.note === undefined) this.notes = []
+    else if (count > 0) this.hand(sessionId, this.notes.slice(0, count))
+    if (this.notes.length > 0) this.cancelFlush = this.deps.later(NOTE_RETRY_MS, () => { this.flushNotes() })
+  }
+
+  private readyTurnNotes(): number {
     const now = this.deps.now()
     // An exchange the model never completed does not hold the queue.
     if (this.exchangeOpen && !this.state.speaking && now - this.exchangeAt >= EXCHANGE_IDLE_MS) this.exchangeOpen = false
-    const modelQuiet = this.state.phase === 'live' && !this.exchangeOpen && !this.state.speaking && this.pendingCalls === 0
+    if (this.exchangeOpen || this.state.speaking || this.pendingCalls > 0) return 0
     const userQuiet = now - this.userActiveAt >= USER_QUIET_MS
     const firstAnnouncement = this.notes.findIndex(note => note.announce)
-    const count = !modelQuiet ? 0 : userQuiet || firstAnnouncement === -1 ? this.notes.length : firstAnnouncement
-    if (count > 0 && this.session?.note === undefined) this.notes = []
-    else if (count > 0) this.hand(sessionId, this.notes.slice(0, count))
-    if (this.notes.length > 0) this.cancelFlush = this.deps.later(NOTE_RETRY_MS, () => { this.flushNotes() })
+    return userQuiet || firstAnnouncement === -1 ? this.notes.length : firstAnnouncement
   }
 
   /**
@@ -542,7 +548,8 @@ export class LiveController implements Observable<LiveCallState> {
     for (const announce of [false, true]) {
       const part = batch.filter(note => note.announce === announce)
       if (part.length === 0) continue
-      if (this.session?.note?.({ text: part.map(note => note.text).join('\n'), announce, state }) !== true) return
+      const spoken = part.map(note => note.spoken).filter(Boolean).join(' ') || undefined
+      if (this.session?.note?.({ text: part.map(note => note.text).join('\n'), spoken, announce, state }, this.mode) !== true) return
       this.notes = this.notes.filter(note => !part.includes(note))
       if (announce) this.exchange()
     }
@@ -604,7 +611,33 @@ export class LiveController implements Observable<LiveCallState> {
     return commandReply(action, outcome, work)
   }
 
+  async shareScreen(): Promise<void> {
+    const session = this.session
+    if (!session?.sendVideoFrame || this.state.phase !== 'live' || this.screen || !this.deps.createScreen) return
+    const capture = this.screen = this.deps.createScreen()
+    this.publish({ screen: 'choosing' })
+    try {
+      await capture.start((image) => {
+        if (this.screen === capture && this.state.phase === 'live') session.sendVideoFrame?.(image)
+      }, (failed) => {
+        if (this.screen === capture) this.stopSharing(failed)
+      })
+      if (this.screen === capture) this.publish({ screen: 'sharing' })
+    } catch (error) {
+      if (this.screen === capture) this.stopSharing(captureFailure(error))
+    }
+  }
+
+  stopSharing(failure?: ScreenFailure): void {
+    const capture = this.screen
+    if (!capture) return
+    this.screen = undefined
+    capture.stop()
+    this.publish({ screen: failure ?? 'off' })
+  }
+
   private teardown(): void {
+    this.stopSharing()
     const { sessionId } = this.state
     const session = this.session
     this.session = undefined
@@ -618,7 +651,7 @@ export class LiveController implements Observable<LiveCallState> {
     this.cancelFlush = undefined
     // An announcement the call did not deliver waits for the session's next call.
     const undelivered = this.notes.filter(note => note.announce).at(-1)
-    if (sessionId !== undefined && undelivered !== undefined) this.unannounced.set(sessionId, { text: undelivered.text, announce: true })
+    if (sessionId !== undefined && undelivered !== undefined) this.unannounced.set(sessionId, undelivered)
     this.notes = []
     this.exchangeOpen = false
     this.pendingCalls = 0
@@ -631,6 +664,7 @@ export class LiveController implements Observable<LiveCallState> {
 
   private publish(patch: Partial<LiveCallState>): void {
     const next = { ...this.state, ...patch }
+    if (next.phase !== 'live') delete next.screen
     if (next.sessionId === undefined) delete (next as { sessionId?: string }).sessionId
     if (next.error === undefined) delete (next as { error?: LiveError }).error
     this.state = next
@@ -643,7 +677,12 @@ export class LiveController implements Observable<LiveCallState> {
       else this.fail('connection', error)
       return
     }
-    this.publish({ phase: state })
+    if (state === 'live' && this.session?.sendVideoFrame) {
+      this.publish({ phase: state, screen: this.state.screen ?? (this.deps.createScreen ? 'off' : 'unavailable') })
+    } else {
+      this.stopSharing()
+      this.publish({ phase: state })
+    }
     const { sessionId } = this.state
     if (state !== 'live' || sessionId === undefined) return
     if (!this.connected) this.open(sessionId)
@@ -653,7 +692,7 @@ export class LiveController implements Observable<LiveCallState> {
   private onFrame(frame: Float32Array): void {
     if (this.state.muted || this.state.phase !== 'live') return
     this.pending.push(floatToPcm16(frame))
-    if (this.pending.length < FRAMES_PER_MESSAGE) return
+    if (this.pending.length < (this.session?.framesPerMessage ?? FRAMES_PER_MESSAGE)) return
     const bytes = new Uint8Array(this.pending.reduce((total, chunk) => total + chunk.length, 0))
     let offset = 0
     for (const chunk of this.pending) {

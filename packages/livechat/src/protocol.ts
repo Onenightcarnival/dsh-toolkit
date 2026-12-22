@@ -13,7 +13,12 @@ export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
 export const LIVE_GPT_SDP_API = '/api/dsh-livechat/gpt/sdp'
 /** `PUT` a replacement API key into the host's configured OpenAI credential reference. */
 export const LIVE_GPT_KEY_API = '/api/dsh-livechat/gpt/key'
-export type VoiceProvider = 'gemini' | 'qwen' | 'gpt'
+export const LIVE_DOUBAO_KEY_API = '/api/dsh-livechat/doubao/key'
+export const LIVE_SCREEN_SOCKET_API = '/api/dsh-livechat/screen/socket'
+export const LIVE_DOUBAO_SOCKET_API = '/api/dsh-livechat/doubao/socket'
+export const DOUBAO_MODEL = 'Doubao-Seed-Realtime-1.0'
+export type VoiceProvider = 'gemini' | 'qwen' | 'gpt' | 'doubao'
+export type InteractionMode = 'turn' | 'duplex'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
 /** `GET`: the settings. `PUT` settings fields: the stored settings. */
@@ -64,6 +69,8 @@ export interface LiveSettings {
   readonly provider: VoiceProvider
   readonly qwenWorkspace: string
   readonly qwenRegion: QwenRegion
+  readonly doubaoMode: InteractionMode
+  readonly doubaoVoice: string
   readonly qwenVoice: string
   /** OpenAI Realtime model id. */
   readonly gptModel: string
@@ -81,9 +88,16 @@ export interface LiveSettings {
 
 export const DEFAULT_SETTINGS: LiveSettings = {
   provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
+  doubaoMode: 'duplex',
+  doubaoVoice: 'zh_female_vv_jupiter_bigtts',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
   restoreMemory: true,
+}
+
+/** The Doubao preference persists when another provider is selected. */
+export function interactionMode(settings: LiveSettings): InteractionMode {
+  return settings.provider === 'doubao' ? settings.doubaoMode : 'turn'
 }
 
 export interface GptAnswer {

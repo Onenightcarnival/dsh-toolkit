@@ -11,6 +11,7 @@ import { plainText } from '../text.ts'
 export interface WorkspaceNote {
   readonly text: string
   /** The model tells the user now; otherwise the note is background. */
+  readonly spoken?: string
   readonly announce: boolean
 }
 

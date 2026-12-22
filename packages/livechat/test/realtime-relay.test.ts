@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
+import { doubaoSetup } from '../src/doubao.ts'
 import { DEFAULT_SETTINGS } from '../src/protocol.ts'
 import { qwenSetup } from '../src/qwen.ts'
-import { relayQwen } from '../src/qwen-relay.ts'
+import { relayRealtime } from '../src/realtime-relay.ts'
 
 test('Qwen relay authenticates upstream, configures it, forwards text frames both ways and hangs up', { timeout: 5000 }, async (t) => {
   const servers = await Promise.all([listen(), listen()])
@@ -32,7 +33,7 @@ test('Qwen relay authenticates upstream, configures it, forwards text frames bot
       upstream.send('{"type":"session.created"}')
     })
   })
-  relay.on('connection', browser => relayQwen(browser, url(service), 'test-key', setup))
+  relay.on('connection', browser => relayRealtime(browser, url(service), 'test-key', setup))
   const client = new WebSocket(url(relay))
   t.after(() => { client.terminate() })
   const seen: string[] = []
@@ -60,3 +61,30 @@ function url(server: WebSocketServer): string {
   assert.ok(address && typeof address === 'object')
   return `ws://127.0.0.1:${String(address.port)}`
 }
+
+test('Doubao relay creates the session on open and keeps the key in the upstream handshake', { timeout: 5000 }, async (t) => {
+  const [relay, service] = await Promise.all([listen(), listen()])
+  const setup = doubaoSetup(DEFAULT_SETTINGS, true)
+  t.after(() => {
+    for (const server of [relay, service]) {
+      for (const ws of server.clients) ws.terminate()
+      server.close()
+    }
+  })
+  service.on('connection', (upstream, req) => {
+    assert.equal(req.headers['x-api-key'], 'test-key')
+    assert.equal(req.headers.authorization, undefined)
+    upstream.once('message', (data: Buffer) => {
+      assert.deepEqual(JSON.parse(data.toString()), setup)
+      upstream.send('{"type":"session.created"}')
+      upstream.once('message', (frame: Buffer) => upstream.send(frame.toString()))
+    })
+  })
+  relay.on('connection', browser => relayRealtime(browser, url(service), 'test-key', setup))
+  const client = new WebSocket(url(relay))
+  t.after(() => { client.terminate() })
+  assert.equal(String((await once(client, 'message'))[0]), '{"type":"session.created"}')
+  const frame = '{"type":"input_image_buffer.append","image":"jpeg"}'
+  client.send(frame)
+  assert.equal(String((await once(client, 'message'))[0]), frame)
+})

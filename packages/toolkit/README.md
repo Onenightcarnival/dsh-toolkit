@@ -130,7 +130,7 @@ The setting is stored as `hiddenSidebarPanels` in `dsh-toolkit.json` in the acti
 | `src/client/pins.ts` | Two-way sync between the shell sidebar's pin state and the stored set |
 | `src/client/section-icons.tsx` | Settings nav icons of Observability, Environment dependencies and Local logs (`settings.section.icon` slot, registered by section id) |
 | `src/typert.ts` | OTel typert manifest registered under the toolkit package name |
-| `build.mjs` | Host and client builds from the fourteen modules' sources; skill files load as text |
+| `build.mjs` | Host and client builds from fourteen modules, skill text and the [Windows screen capture helper](../livechat/README.md#development) |
 
 ## License
 
