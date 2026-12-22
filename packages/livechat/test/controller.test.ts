@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { CaptureOptions } from '../../voice/src/client/capture.ts'
 import { EXCHANGE_IDLE_MS, isSpeech, LiveController, PROGRESS_NOTE_MS, USER_QUIET_MS, type LiveDeps, type SessionEvents, type SessionLike, type SpeechEntry } from '../src/client/controller.ts'
 import {
-  DEFAULT_SETTINGS, type LiveStatus, type RecordEntry, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
+  DEFAULT_SETTINGS, type LiveStatus, type RecordEntry, type WorkCommand, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
   type WorkSnapshot,
 } from '../src/protocol.ts'
 
@@ -109,7 +109,7 @@ function harness(overrides: Partial<LiveDeps> = {}): Harness {
         held.push(resolve)
         signal.addEventListener('abort', () => { reject(new Error('aborted')) })
       }),
-    command: async (_session: string, action: WorkAction, by: WorkOrigin, instruction?: string) => {
+    command: async (_session: string, action: WorkCommand, by: WorkOrigin, instruction?: string) => {
       commands.push(instruction === undefined ? `${by}:${action}` : `${by}:${action}:${instruction}`)
       work = h.reply.work
       return h.reply
@@ -366,13 +366,13 @@ function told(h: Harness): string[] {
   return h.log.filter(entry => entry.startsWith('note') || entry.startsWith('respond'))
 }
 
-test('start_task hands the instruction to the workspace and answers at once', async () => {
+test('send_task hands the instruction to the workspace and answers at once', async () => {
   const h = await live()
   h.reply = { work: RUNNING, outcome: 'started' }
-  h.events().onFunctionCall(call('start_task', ' 整理下载目录 '))
+  h.events().onFunctionCall(call('send_task', ' 整理下载目录 '))
   await h.settle()
-  assert.deepEqual(h.commands, ['voice:start:整理下载目录'])
-  assert.deepEqual(told(h), ['respond:start_task:Started. The agent is working; the workspace reports the outcome later.'])
+  assert.deepEqual(h.commands, ['voice:add:整理下载目录'])
+  assert.deepEqual(told(h), ['respond:send_task:Started. The agent is working; the workspace reports the outcome later.'])
   assert.equal(h.controller.getSnapshot().work.s1?.phase, 'running')
   // The event behind the reply is not told a second time.
   await h.push(RUNNING, [event(1, 'started', '整理下载目录')])
@@ -381,17 +381,38 @@ test('start_task hands the instruction to the workspace and answers at once', as
 
 test('a task function without its instruction is answered without a command', async () => {
   const h = await live()
-  h.events().onFunctionCall(call('add_to_task'))
+  h.events().onFunctionCall(call('send_task'))
   await h.settle()
   assert.deepEqual(h.commands, [])
-  assert.deepEqual(told(h), ['respond:add_to_task:The instruction is empty; nothing was taken.'])
+  assert.deepEqual(told(h), ['respond:send_task:The instruction is empty; nothing was taken.'])
+})
+
+test('send_task passes its mode on, and an unknown one joins the work', async () => {
+  const h = await live()
+  h.reply = { work: RUNNING, outcome: 'queued' }
+  for (const mode of ['next', 'replace', 'later']) h.events().onFunctionCall({ id: mode, name: 'send_task', args: { instruction: '跑一遍测试', mode } })
+  await h.settle()
+  await h.settle()
+  assert.deepEqual(h.commands, ['voice:next:跑一遍测试', 'voice:replace:跑一遍测试', 'voice:add:跑一遍测试'])
+})
+
+test('task_status gives the full result when asked for detail', async () => {
+  const h = await live()
+  await h.push({ ...IDLE, seq: 1, result: { kind: 'done', text: 'x'.repeat(4000), time: 5 } })
+  h.events().onFunctionCall({ id: 'brief', name: 'task_status', args: {} })
+  h.events().onFunctionCall({ id: 'full', name: 'task_status', args: { detail: true } })
+  await h.settle()
+  await h.settle()
+  const [brief, full] = told(h)
+  assert.ok(brief?.endsWith(`${'x'.repeat(1500)}…`) && !brief.includes('x'.repeat(1501)))
+  assert.ok(full?.endsWith('x'.repeat(4000)))
 })
 
 test('a command the workspace refuses is answered with its reason', async () => {
   const h = await live({ command: async () => { throw new Error('tasks are not available in this composition') } })
-  h.events().onFunctionCall(call('start_task', '查资料'))
+  h.events().onFunctionCall(call('send_task', '查资料'))
   await h.settle()
-  assert.deepEqual(told(h), ['respond:start_task:The workspace did not take the request: tasks are not available in this composition'])
+  assert.deepEqual(told(h), ['respond:send_task:The workspace did not take the request: tasks are not available in this composition'])
 })
 
 test('native Doubao receives every update during playback and user speech without a turn timer', async () => {
@@ -651,7 +672,7 @@ test('a note that arrives between a function call and the reply to its result is
   const h = await live()
   h.reply = { work: RUNNING, outcome: 'started' }
   h.events().onTranscript('user', '跑一下测试')
-  h.events().onFunctionCall(call('start_task', '跑一下测试'))
+  h.events().onFunctionCall(call('send_task', '跑一下测试'))
   await h.settle()
   // The user stops on screen before the model has said that the work started.
   await h.push({ ...RUNNING, phase: 'stopping', seq: 2 }, [event(2, 'stopping')])

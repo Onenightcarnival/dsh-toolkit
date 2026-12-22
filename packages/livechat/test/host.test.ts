@@ -72,13 +72,21 @@ test('setupMessage asks for audio, both transcripts, compression and resumption'
 test('setupMessage declares the task functions when the agent takes tasks', () => {
   const { setup } = setupMessage(DEFAULTS, true) as { setup: { tools: Array<{ functionDeclarations: Array<Record<string, unknown>> }>; systemInstruction: { parts: Array<{ text: string }> } } }
   const functions = setup.tools[0]?.functionDeclarations ?? []
-  assert.deepEqual(functions.map(entry => entry.name), ['start_task', 'add_to_task', 'stop_task', 'task_status'])
+  assert.deepEqual(functions.map(entry => entry.name), ['send_task', 'stop_task', 'task_status'])
   assert.deepEqual(functions[0]?.parameters, {
     type: 'OBJECT',
-    properties: { instruction: { type: 'STRING', description: 'Complete, self-contained instruction for the agent, in the user\'s language.' } },
+    properties: {
+      instruction: { type: 'STRING', description: 'Complete, self-contained instruction for the agent, in the user\'s language.' },
+      mode: {
+        type: 'STRING',
+        enum: ['add', 'next', 'replace'],
+        description: 'How it meets running work. add (default): becomes part of it. next: begins after it. replace: cancels it and begins in its place, only when the user gives the running work up.',
+      },
+    },
     required: ['instruction'],
   })
-  assert.equal('parameters' in (functions[2] ?? {}), false)
+  assert.equal('parameters' in (functions[1] ?? {}), false)
+  assert.deepEqual(functions[2]?.parameters, { type: 'OBJECT', properties: { detail: { type: 'BOOLEAN', description: 'true for the full text of the latest result.' } } })
   assert.equal(functions.some(entry => 'behavior' in entry), false)
   const text = setup.systemInstruction.parts[0]?.text ?? ''
   assert.match(text, /Turns that start with "\[system note\]" come from the workspace/)
@@ -202,8 +210,8 @@ test('Bailian WebSocket uses the workspace host, PCM audio and the configured wo
   assert.equal(session.tools, undefined)
   const tasked = qwenSetup(settings, true).session
   assert.ok(tasked.tools)
-  assert.deepEqual(tasked.tools.map(tool => tool.function.name), ['start_task', 'add_to_task', 'stop_task', 'task_status'])
-  assert.deepEqual(tasked.tools[2]?.function.parameters, { type: 'object', properties: {} })
+  assert.deepEqual(tasked.tools.map(tool => tool.function.name), ['send_task', 'stop_task', 'task_status'])
+  assert.deepEqual(tasked.tools[1]?.function.parameters, { type: 'object', properties: {} })
   assert.match(tasked.instructions, /The section "Workspace state" at the end of these instructions/)
 })
 
@@ -236,8 +244,8 @@ test('an OpenAI Realtime session carries the voice, both transcripts and, with t
   assert.ok(plain.instructions.endsWith('\n\n说中文。'))
   const tasked = realtimeSession(settings, true) as { instructions: string; tool_choice: string; tools: Array<{ type: string; name: string; parameters: unknown }> }
   assert.equal(tasked.tool_choice, 'auto')
-  assert.deepEqual(tasked.tools.map(tool => `${tool.type}:${tool.name}`), ['function:start_task', 'function:add_to_task', 'function:stop_task', 'function:task_status'])
-  assert.deepEqual(tasked.tools[2]?.parameters, { type: 'object', properties: {} })
+  assert.deepEqual(tasked.tools.map(tool => `${tool.type}:${tool.name}`), ['function:send_task', 'function:stop_task', 'function:task_status'])
+  assert.deepEqual(tasked.tools[1]?.parameters, { type: 'object', properties: {} })
   assert.match(tasked.instructions, /Turns that start with "\[system note\]" come from the workspace/)
 })
 

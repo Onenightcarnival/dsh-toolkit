@@ -1,8 +1,10 @@
 /**
- * Marks of the conversation messages the voice assistant sent: one above a message that began work, one at the
- * head of a message that joined a running turn. Each opens its command in the voice record.
+ * Marks of the conversation messages the voice assistant sent: one above a message that opened a turn, which tells
+ * whether it was handed over, queued behind other work or sent in place of cancelled work, and one at the head of
+ * a message that joined a running turn. Each opens its command in the voice record.
  */
 import type { ReactElement } from 'react'
+import { openingAction } from '../protocol.ts'
 import type { LiveController } from './controller.ts'
 import type { Translate } from './locales.ts'
 
@@ -74,7 +76,7 @@ export function SourceTag({ matched, sessionId, t, controller, openPanel }: Sour
         controller.focusEntry(sessionId, { request: matched.request })
       }}
     >
-      {t('source.tag')}
+      {t(`source.${openingAction(matched.request)}`)}
     </button>
   )
 }

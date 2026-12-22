@@ -21,7 +21,7 @@ test('Doubao configuration keeps credentials out of settings and declares the av
   assert.equal(setup.session.model, '1.3.0.0')
   assert.deepEqual(setup.extension.video, { frame_format: 'JPEG', frame_rate: 2 })
   assert.deepEqual(setup.session.audio.output, { voice: 'voice_1', format: { type: 'pcm_s16le', rate: 24000 } })
-  assert.deepEqual(setup.session.tools?.map(tool => tool.name).sort(), ['add_to_task', 'start_task', 'stop_task', 'task_status'])
+  assert.deepEqual(setup.session.tools?.map(tool => tool.name).sort(), ['send_task', 'stop_task', 'task_status'])
   assert.equal(doubaoSetup(settings, false).session.tools, undefined)
 })
 
@@ -149,7 +149,7 @@ test('Doubao sends paired memory and collects one response per parallel tool bat
   assert.deepEqual(sent.shift()?.items?.map(item => item.role), ['user', 'assistant'])
   const items = [
     { call_id: 'a', name: 'task_status', arguments: '{}' },
-    { call_id: 'b', name: 'add_to_task', arguments: '{"instruction":"test"}' },
+    { call_id: 'b', name: 'send_task', arguments: '{"instruction":"test"}' },
   ]
   emit('response.function_call_arguments.done', { items })
   emit('response.function_call_arguments.done', { items })

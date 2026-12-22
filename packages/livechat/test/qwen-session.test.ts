@@ -57,8 +57,8 @@ test('Qwen streams duplex PCM only after setup and preserves barge-in, calls and
   emit('response.done')
   // A function result waits for the response that made the call, then asks for the next response.
   emit('response.created')
-  emit('response.function_call_arguments.done', { call_id: 'call1', name: 'start_task', arguments: '{"instruction":"查资料"}' })
-  session.respond({ id: 'call1', name: 'start_task', args: {} }, { result: 'Started.' })
+  emit('response.function_call_arguments.done', { call_id: 'call1', name: 'send_task', arguments: '{"instruction":"查资料"}' })
+  session.respond({ id: 'call1', name: 'send_task', args: {} }, { result: 'Started.' })
   assert.equal(session.note({ text: 'Progress', state: 'The agent is working.', announce: false }), false)
   assert.equal(sent.length, 0)
   emit('response.done')
@@ -79,5 +79,5 @@ test('Qwen streams duplex PCM only after setup and preserves barge-in, calls and
   emit('error', { error: { code: 'expired', message: 'session expired' } })
   session.stop()
   assert.equal(closed, true)
-  assert.deepEqual(log, ['live', 'audio:24000:1', 'reply', 'interrupt', 'question', 'call:start_task:{"instruction":"查资料"}', 'Bailian WebSocket · expired · session expired'])
+  assert.deepEqual(log, ['live', 'audio:24000:1', 'reply', 'interrupt', 'question', 'call:send_task:{"instruction":"查资料"}', 'Bailian WebSocket · expired · session expired'])
 })

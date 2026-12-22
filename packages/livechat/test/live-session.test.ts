@@ -202,15 +202,15 @@ test('a function call is answered once, and a withdrawn one not at all', async (
   const h = harness()
   h.session.start()
   const socket = await h.goLive()
-  socket.receive({ toolCall: { functionCalls: [{ id: 'c1', name: 'start_task', args: { instruction: '查资料' } }, { id: 'c2', name: 'stop_task' }] } })
-  assert.deepEqual(h.log.filter(entry => entry.startsWith('call')), ['call:c1:start_task:{"instruction":"查资料"}', 'call:c2:stop_task:{}'])
+  socket.receive({ toolCall: { functionCalls: [{ id: 'c1', name: 'send_task', args: { instruction: '查资料' } }, { id: 'c2', name: 'stop_task' }] } })
+  assert.deepEqual(h.log.filter(entry => entry.startsWith('call')), ['call:c1:send_task:{"instruction":"查资料"}', 'call:c2:stop_task:{}'])
   socket.receive({ toolCallCancellation: { ids: ['c2'] } })
   const before = socket.sent.length
-  h.session.respond({ id: 'c1', name: 'start_task', args: {} }, { result: 'Started.' })
-  h.session.respond({ id: 'c1', name: 'start_task', args: {} }, { result: 'again' })
+  h.session.respond({ id: 'c1', name: 'send_task', args: {} }, { result: 'Started.' })
+  h.session.respond({ id: 'c1', name: 'send_task', args: {} }, { result: 'again' })
   h.session.respond({ id: 'c2', name: 'stop_task', args: {} }, { result: 'Stopped.' })
   assert.deepEqual(socket.sent.slice(before), [
-    { toolResponse: { functionResponses: [{ id: 'c1', name: 'start_task', response: { result: 'Started.' } }] } },
+    { toolResponse: { functionResponses: [{ id: 'c1', name: 'send_task', response: { result: 'Started.' } }] } },
   ])
 })
 

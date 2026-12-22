@@ -27,11 +27,15 @@ The [SeedRealtime protocol](https://docs.volcengine.com/docs/doubao-voice/seedre
 
 | Action on the agent | User | Voice assistant |
 |---|---|---|
-| Start a task | Send in the input | `start_task` |
-| Add a requirement | Send in the input | `add_to_task`, joins the running turn |
+| Start a task | Send in the input | `send_task` |
+| Add a requirement | Send in the input | `send_task` with `mode` `add` (default), joins the running turn |
+| Queue next | Send in the input | `send_task` with `mode` `next`, runs as a turn of its own after the current one |
+| Cancel and reassign | Stop, then send in the input | `send_task` with `mode` `replace`, stops the current task and starts the new one after confirmation |
 | Stop | "Stop task", or the input's stop | `stop_task` |
-| Query | Read the conversation | `task_status` |
+| Query | Read the conversation | `task_status`; with `detail` `true` it returns the full text of the latest result, up to 4000 characters |
 | Approve, answer | On screen | Not supported; reminds the user to look at the screen |
+
+With no task running, all three modes of `send_task` start a new task at once. A missing or unknown `mode` counts as `add`.
 
 "Stop task" and `stop_task` cancel the turn, drop queued inputs and kill the background jobs the agent started. The input's stop is `dsh`'s own and keeps queued inputs and background jobs.
 
@@ -47,6 +51,8 @@ The [SeedRealtime protocol](https://docs.volcengine.com/docs/doubao-voice/seedre
 | Collapse the right sidebar | The call stays up; the session header shows "In a call", "Hang up" and "Stop task" |
 | Hand over a task | Say what needs doing. The voice assistant hands the instruction to the agent as a user message; the conversation shows "From the voice assistant" above that message |
 | Add to a task | A request made while a task runs joins that task; the conversation shows "Added by the voice assistant" at the head of that message |
+| Queue next | A request to be done after the current task waits; the task state shows "Next: …". When its turn comes, the conversation shows "From the voice assistant · queued next" above that message |
+| Cancel and reassign | Say that the current task is given up for something else. The new task starts by itself once the current one has stopped; the conversation shows "Cancelled and reassigned by the voice assistant" above that message |
 | Stop a task | Say so, or select "Stop task" |
 
 Turn detection, interruption and replies are done by the model on the server. One call runs at a time.
@@ -60,6 +66,7 @@ Turn detection, interruption and replies are done by the model on the server. On
 | Origin | Decided per turn: a turn the voice assistant gave an instruction to is the assistant's; a turn a typed message opened is the user's; a turn no message opened, such as one that starts by itself when a background job ends, keeps the origin of the turn before it. A queued message becomes a turn of its own after the turn before it ends, and each outcome is reported apart |
 | Approval or question | Handled in the conversation; the call is not affected. When a task the voice assistant handed over waits for a response, it reminds the user to look at the screen |
 | Stop | The cancellation is repeated until the session shows no running turn, no queued input and no running job; "Stopped" is shown after that confirmation. The voice assistant tells the outcome of a stop asked by voice; a stop pressed on screen is confirmed on screen only |
+| Cancel and reassign | Ends the current task as "Stop" does, including queued inputs and background jobs; changes already made stay. The new task starts after the stop is confirmed, 3 seconds later when the current task had background jobs. A request made while a stop is under way also starts after its confirmation. The new task does not start when the stop is not confirmed or another stop is asked for |
 | Stop not confirmed | After 10 seconds the task state shows "Could not stop; the task is still running" with "Try again" |
 
 Task state above the call controls, with or without a call:
@@ -68,6 +75,7 @@ Task state above the call controls, with or without a call:
 |---|---|
 | Working on: … | The agent's turn runs; the latest step follows the instruction |
 | Waiting for your response on screen | The agent waits for an approval or an answer |
+| Next: … | A queued task, or the task that starts after the stop; follows the current state |
 | Stopping… | A stop was requested and is not confirmed yet |
 | Could not stop; the task is still running | The stop was not confirmed in time |
 | The agent is idle; N background job(s) still running | The turn ended and jobs it started still run; "Stop task" ends them |
@@ -80,12 +88,12 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 | Entry | Content |
 |---|---|
 | Me / Assistant | Transcripts of both sides; a cut-off reply is marked |
-| Handed over / Added / Asked to stop | The voice assistant's commands to the agent, with the instruction |
+| Handed over / Added / Queued next / Cancelled and reassigned / Asked to stop | The voice assistant's commands to the agent, with the instruction |
 | User sent in the conversation / Waiting for a response on screen / Result / Failed / Stopped / Could not stop | Changes of the task the voice assistant was told of |
 | Call started / Call ended | Times of the call; the number of record entries handed over when it connected |
 
-- The arrow at the right of a command or a task change scrolls the conversation to its message: an "Added" entry points at the message it added, the others at the message that began the task. It works when the voice assistant sent that message and the conversation has it rendered.
-- "From the voice assistant" and "Added by the voice assistant" in the conversation open the "Voice assistant" page at the matching entry.
+- The arrow at the right of a command or a task change scrolls the conversation to its message: an "Added" entry points at the message it added, "Handed over", "Queued next" and "Cancelled and reassigned" entries at their own messages, the others at the message that began the task. It works when the voice assistant sent that message and the conversation has it rendered.
+- "From the voice assistant", "From the voice assistant · queued next", "Cancelled and reassigned by the voice assistant" and "Added by the voice assistant" in the conversation open the "Voice assistant" page at the matching entry.
 - Instructions and task results show as plain text without Markdown marks, at most three lines; the conversation holds the full content.
 - "Clear record" removes the session's record and the voice assistant's memory of the session.
 
@@ -117,7 +125,7 @@ When the connection fails, the key is not configured or the microphone is unavai
 | Key | Resolved by the `dsh` credential service and used only inside the local server process; Gemini uses a short-lived browser token. The host authenticates the Volcengine or Bailian WebSocket handshake or the OpenAI WebRTC SDP exchange |
 | Voice record | Stored locally in `$DSH_HOME/livechat/transcripts/`; audio is not written to disk |
 | Task instruction | Worded by the voice model from the call and sent to the model the session's agent runs on |
-| Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters |
+| Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters, or 4000 when the user asks for detail |
 | Memory | The latest part of the voice record is sent as text to the selected voice provider again each time a call connects |
 
 ## Settings
@@ -137,7 +145,7 @@ Settings → Voice assistant. A saved change applies to the next call.
 
 Qwen streams mono PCM audio through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input, 24 kHz output and server-side voice activity detection. [Model Studio WebSocket guide](https://help.aliyun.com/en/model-studio/omni-realtime-websocket-access)
 
-OpenAI GPT Realtime uses a bidirectional WebRTC audio track and server-side voice activity detection; the voice model calls `start_task`, `add_to_task`, `stop_task` and `task_status` itself.
+OpenAI GPT Realtime uses a bidirectional WebRTC audio track and server-side voice activity detection; the voice model calls `send_task`, `stop_task` and `task_status` itself.
 
 Settings are stored in `$DSH_HOME/livechat/settings.json`.
 
@@ -193,12 +201,12 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET` / `DELETE /api/dsh-livechat/transcript?session=<id>` | — | `{ ok, entries }` |
 | `POST /api/dsh-livechat/transcript` | `{ session, entries }`, at most 200 entries | `{ ok, entries: [] }` |
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
-| `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `start`, `add` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
+| `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `add`, `next`, `replace` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
 - `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, instructions, restoreMemory }`.
-- A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. `request` is the request id of the conversation message that began the task.
-- `work` is `{ phase, origin, instruction, progress, result?, jobs, seq }` with `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `none`, `stopping` or `stuck`.
-- The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`.
+- A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. The `action` of an `action` entry is `start`, `add`, `next`, `replace` or `stop`. `request` is the request id of the entry's conversation message; for `add` and `notice` it is the message that began the task.
+- `work` is `{ phase, origin, instruction, progress, result?, jobs, next?, seq }` with `next` the waiting instructions, `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `queued`, `replacing`, `none`, `stopping` or `stuck`.
+- The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`; that of a queued or a reassigning message starts with `dsh-livechat:next:` or `dsh-livechat:replace:`, which decides the mark in the conversation.
 - A failure responds with `{ ok: false, code, error }`: `unconfigured` (503), `invalid` (4xx), `upstream` (502), `unreachable` (502).
 
 ## Limits
@@ -208,6 +216,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 - In native full duplex, Doubao receives task updates and results even while either side speaks. It decides when to respond. You can ask about a result even if it remains unspoken.
 - In turn-based mode, updates wait for the exchange and playback to finish. Results play when both sides are quiet. Both modes support interruption and independent screen sharing controls.
 - Approvals and answers are given on screen, not by voice.
+- A queued task starts when the current turn ends; it does not wait for background jobs that turn started.
 - A turn that opens by itself within 3 seconds after a confirmed stop is cancelled: a killed background job's completion notice opens one.
 - The host process follows a session's tasks from the first time its "Voice assistant" page opens in that run; a task that ended before does not enter the voice record.
 - A new session without messages can open the voice assistant; when `dsh` reuses an empty session its voice record stays, and "Clear record" removes it.

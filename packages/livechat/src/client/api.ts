@@ -2,7 +2,7 @@ import {
   LIVE_DOUBAO_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
   LIVE_TRANSCRIPT_API, LIVE_WORK_API,
   type GptAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkAction, type WorkOrigin,
+  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type RecordEntry, type WorkCommand, type WorkOrigin,
 } from '../protocol.ts'
 
 export interface LiveApi {
@@ -17,8 +17,8 @@ export interface LiveApi {
   appendTranscript(session: string, entries: readonly RecordEntry[]): Promise<void>
   /** A session's work and its events after `after`, held up to `waitMs` until one exists. */
   work(session: string, after: number, waitMs: number, signal: AbortSignal): Promise<LiveWorkResponse>
-  /** Start, extend or stop a session's work, as the voice assistant or as the user on screen. */
-  command(session: string, action: WorkAction, by: WorkOrigin, instruction?: string): Promise<LiveWorkResponse>
+  /** Hand a session an instruction or stop its work, as the voice assistant or as the user on screen. */
+  command(session: string, action: WorkCommand, by: WorkOrigin, instruction?: string): Promise<LiveWorkResponse>
 }
 
 async function request<Success extends { ok: true }>(route: string, init: RequestInit = {}): Promise<Success> {

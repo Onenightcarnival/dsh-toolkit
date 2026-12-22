@@ -90,14 +90,20 @@ export function socketURL(baseURL: string, token: string): string {
   return url.href
 }
 
-/** The task functions as Gemini function declarations. */
+/** The task functions as Gemini function declarations: type names in upper case, no schema for a function without arguments. */
 function functionDeclarations(): Array<Record<string, unknown>> {
-  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
+  return TASK_FUNCTIONS.map(({ name, description, parameters, required }) => ({
     name,
     description,
-    ...(instruction === undefined
+    ...(parameters === undefined
       ? {}
-      : { parameters: { type: 'OBJECT', properties: { instruction: { type: 'STRING', description: instruction } }, required: ['instruction'] } }),
+      : {
+        parameters: {
+          type: 'OBJECT',
+          properties: Object.fromEntries(Object.entries(parameters).map(([key, value]) => [key, { ...value, type: value.type.toUpperCase() }])),
+          ...(required === undefined ? {} : { required }),
+        },
+      }),
   }))
 }
 

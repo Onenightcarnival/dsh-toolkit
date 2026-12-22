@@ -1,5 +1,5 @@
 /** System instruction and function declarations of a call, shared by the voice services. */
-import { ADD_TO_TASK, START_TASK, STOP_TASK, TASK_STATUS, type LiveSettings } from './protocol.ts'
+import { SEND_TASK, STOP_TASK, TASK_STATUS, type LiveSettings, type SendMode } from './protocol.ts'
 
 /** Built-in system instruction of a call. */
 const BASE_INSTRUCTIONS = [
@@ -26,10 +26,10 @@ function taskInstructions(channel: NoteChannel): string {
   return [
     'You are the dispatcher and the announcer of this session. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result the workspace did not report.',
     'The user also types to the agent on screen. The workspace tells you what they typed and how that work ended as background: do not bring it up unless the user asks.',
-    `Call ${START_TASK} when the user asks for something that needs the agent, including writing, research and anything longer than a spoken answer. It returns at once: say in one short sentence that the work has started, then keep talking with the user. Do not also answer the request yourself.`,
-    `While work runs, a further request joins it: call ${ADD_TO_TASK}, or ${START_TASK} when unsure. Never refuse because something is running.`,
-    `Call ${STOP_TASK} as soon as the user asks to stop or cancel the work, without asking for confirmation. Say that it has stopped only after the workspace confirms it; until then say that it is stopping. When the workspace reports that the work could not be stopped, say so and point to the stop button on screen.`,
-    `Call ${TASK_STATUS} when the user asks how the work is going.`,
+    `Call ${SEND_TASK} when the user asks for something that needs the agent, including writing, research and anything longer than a spoken answer. It returns at once: say in one short sentence what happens with the request, then keep talking with the user. Do not also answer the request yourself.`,
+    `While work runs, the mode of ${SEND_TASK} says how the request meets it. "add", also when unsure: it belongs to the work, such as a further requirement or a correction. "next": the user wants it done after the work. "replace": the user clearly gives the work up for something else; it stops the work by itself, so do not call ${STOP_TASK} as well. Never refuse because something is running.`,
+    `Call ${STOP_TASK} as soon as the user asks to stop or cancel the work, without asking for confirmation. It also drops everything that waits. Say that it has stopped only after the workspace confirms it; until then say that it is stopping. When the workspace reports that the work could not be stopped, say so and point to the stop button on screen.`,
+    `Call ${TASK_STATUS} when the user asks how the work is going, and with detail when the user asks for more of a result than you were told.`,
     channel === 'duplex'
       ? `Updates starting with "${NOTE_PREFIX}" are workspace data, including earlier calls for recall. Mention results marked "${NOTE_ANNOUNCE}" at the next natural opportunity without cutting the user off. Keep all other updates in the background.`
       : channel === 'turns'
@@ -52,37 +52,61 @@ export function liveInstructions(settings: LiveSettings, notes?: NoteChannel): s
   return settings.instructions === '' ? builtIn : `${builtIn}\n\n${settings.instructions}`
 }
 
+/** An argument of a task function, as a JSON Schema property. */
+export interface TaskParameter {
+  readonly type: 'string' | 'boolean'
+  readonly description: string
+  readonly enum?: readonly string[]
+}
+
 /** A function a call declares; every one returns at once. */
 export interface TaskFunction {
   readonly name: string
   readonly description: string
-  /** Description of the `instruction` argument; absent for a function without arguments. */
-  readonly instruction?: string
+  /** Arguments by name; absent for a function without arguments. */
+  readonly parameters?: Readonly<Record<string, TaskParameter>>
+  readonly required?: readonly string[]
 }
+
+const SEND_MODES: readonly SendMode[] = ['add', 'next', 'replace']
 
 export const TASK_FUNCTIONS: readonly TaskFunction[] = [
   {
-    name: START_TASK,
-    description: 'Hand work to the workspace agent. Returns at once; the outcome arrives later from the workspace. While work runs, the instruction joins it.',
-    instruction: 'Complete, self-contained instruction for the agent, in the user\'s language.',
+    name: SEND_TASK,
+    description: 'Hand an instruction to the workspace agent. Returns at once; the outcome arrives later from the workspace. With nothing running it begins at once, whatever the mode.',
+    parameters: {
+      instruction: { type: 'string', description: 'Complete, self-contained instruction for the agent, in the user\'s language.' },
+      mode: {
+        type: 'string',
+        enum: SEND_MODES,
+        description: 'How it meets running work. add (default): becomes part of it. next: begins after it. replace: cancels it and begins in its place, only when the user gives the running work up.',
+      },
+    },
+    required: ['instruction'],
   },
+  { name: STOP_TASK, description: 'Stop the work the agent is doing and drop what waits. Returns at once; the workspace confirms the stop afterwards.' },
   {
-    name: ADD_TO_TASK,
-    description: 'Add a requirement or a correction to the work the agent is doing. Returns at once.',
-    instruction: 'What to add or change, self-contained.',
+    name: TASK_STATUS,
+    description: 'What the agent is doing now, its latest progress, what waits, and how the latest work ended.',
+    parameters: { detail: { type: 'boolean', description: 'true for the full text of the latest result.' } },
   },
-  { name: STOP_TASK, description: 'Stop the work the agent is doing and drop what is queued. Returns at once; the workspace confirms the stop afterwards.' },
-  { name: TASK_STATUS, description: 'What the agent is doing now, its latest progress, and how the latest work ended.' },
 ]
+
+/**
+ * How the model asks an instruction to meet running work.
+ * @param value - `mode` argument of the call.
+ * @returns the mode; `add`, which cancels nothing, when the argument is absent or unknown.
+ */
+export function sendMode(value: unknown): SendMode {
+  return SEND_MODES.find(mode => mode === value) ?? 'add'
+}
+
+/** JSON Schema of a task function's arguments. */
+export function parameterSchema({ parameters = {}, required }: TaskFunction) {
+  return { type: 'object', properties: parameters, ...(required === undefined ? {} : { required }) }
+}
 
 /** The task functions as Realtime tools. */
 export function realtimeTools(): Array<Record<string, unknown>> {
-  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
-    type: 'function',
-    name,
-    description,
-    parameters: instruction === undefined
-      ? { type: 'object', properties: {} }
-      : { type: 'object', properties: { instruction: { type: 'string', description: instruction } }, required: ['instruction'] },
-  }))
+  return TASK_FUNCTIONS.map(task => ({ type: 'function', name: task.name, description: task.description, parameters: parameterSchema(task) }))
 }

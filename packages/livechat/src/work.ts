@@ -11,15 +11,21 @@
  * once. The assistant speaks of the outcome of its own turns and of a stop
  * asked by voice; everything else it only takes note of.
  *
+ * An instruction of the voice assistant begins work on an idle session. While
+ * work runs it joins the running turn, waits in the session's queue for a turn
+ * of its own, or replaces the work: it is held here until the stop of the work
+ * is confirmed, and dropped when the stop fails or another stop is asked for.
+ *
  * A stop cancels the turn, drops the queued inputs and kills the session's
  * background jobs, repeats that while anything is left, and is reported as
  * done only once the session shows no running turn, no queued input and no
  * running job. A killed job's completion notice opens a turn on its idle
- * owner; a turn that opens right after a confirmed stop is cancelled too.
+ * owner; a turn that opens right after a confirmed stop is cancelled too. A
+ * held instruction waits until no such turn is left to open.
  */
 import {
   ADDED_MARK, REQUEST_PREFIX,
-  type ActionEntry, type NoticeEntry, type NoticeKind, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
+  type ActionEntry, type NoticeEntry, type NoticeKind, type OpeningAction, type SendMode, type WorkAction, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
   type WorkPhase, type WorkSnapshot,
 } from './protocol.ts'
 import { plainText } from './text.ts'
@@ -65,8 +71,8 @@ export interface WorkDeps {
   later(ms: number, run: () => void): () => void
   /** A new record entry id. */
   id(): string
-  /** A new request id for an input of the voice assistant, starting with {@link REQUEST_PREFIX}. */
-  requestId(): string
+  /** A new request id for an input of the voice assistant, starting with {@link REQUEST_PREFIX} and naming how it opens its turn. */
+  requestId(action: OpeningAction): string
 }
 
 /** Interval of the state reads while work runs. */
@@ -77,7 +83,7 @@ export const STOP_POLL_MS = 250
 export const STOP_RETRY_MS = 1000
 /** Time after a stop request at which the stop counts as failed. */
 export const STOP_GIVE_UP_MS = 10_000
-/** Time after a confirmed stop during which a turn that opens by itself is cancelled. */
+/** Time after a confirmed stop during which a turn that opens by itself is cancelled; a held instruction waits it out when the stop met a job. */
 export const STOP_AFTERMATH_MS = 3000
 /** Delay between a turn's end and the read that decides whether the work is over. */
 const SETTLE_DELAY_MS = 100
@@ -97,6 +103,12 @@ interface Ending {
   readonly text: string
 }
 
+/** An instruction with the request id its message carries. */
+interface Pending {
+  readonly request: string
+  readonly instruction: string
+}
+
 interface Entry {
   phase: WorkPhase
   /** Origin of the current turn. */
@@ -114,6 +126,10 @@ interface Entry {
   /** How the latest turn ended; cleared when a turn starts. */
   ending: Ending | undefined
   result: WorkSnapshot['result']
+  /** Instructions of the voice assistant in the session's queue, each for a turn of its own. */
+  upcoming: Pending[]
+  /** Instruction that begins once the stop under way is confirmed. */
+  held: Pending | undefined
   events: WorkEvent[]
   seq: number
   readonly waiters: Set<() => void>
@@ -130,6 +146,8 @@ interface Entry {
   /** The stop met a background job; its confirmation needs two quiet reads in a row. */
   stopJobs: boolean
   quietReads: number
+  /** Unix milliseconds of the first of the latest quiet reads in a row. */
+  quietAt: number | undefined
   /** Unix milliseconds until which a turn that opens by itself is cancelled. */
   guardUntil: number
   reading: Promise<void> | undefined
@@ -163,19 +181,19 @@ function assistantSummary(data: unknown): { text: string; tools: string } {
 }
 
 /**
- * A user message of a session event: whether the voice assistant sent it, and its text.
+ * A user message of a session event: its text, and its request id when the voice assistant sent it.
  * @returns undefined for a message of another source, such as a background job's notice.
  */
-function userMessage(data: unknown): { voice: boolean; text: string } | undefined {
+function userMessage(data: unknown): { request: string | undefined; text: string } | undefined {
   const { source, content } = (data ?? {}) as { source?: { kind?: unknown; rpcId?: unknown }; content?: unknown }
   if (source?.kind !== 'user') return undefined
-  const voice = typeof source.rpcId === 'string' && source.rpcId.startsWith(REQUEST_PREFIX)
+  const request = typeof source.rpcId === 'string' && source.rpcId.startsWith(REQUEST_PREFIX) ? source.rpcId : undefined
   const texts: string[] = []
   for (const block of Array.isArray(content) ? content as unknown[] : []) {
     const { type, text } = block as { type?: unknown; text?: unknown }
     if (type === 'text' && typeof text === 'string' && text.trim() !== '') texts.push(text.trim())
   }
-  return { voice, text: texts.join('\n') }
+  return { request, text: texts.join('\n') }
 }
 
 function endingOf(data: unknown): Ending {
@@ -226,54 +244,37 @@ export class WorkTracker {
   }
 
   /**
-   * Give the session an instruction of the voice assistant: new work when it is idle, otherwise part of the running work.
+   * Give the session an instruction of the voice assistant. It begins new work when nothing runs; `mode` decides how it meets running work.
+   * While a stop is unconfirmed the instruction is held and begins after it; a held instruction takes further ones in, and `replace` takes its place.
    * @param sessionId - session.
    * @param instruction - what the agent should do.
-   * @returns `started`, `merged`, or `stopping` / `stuck` when a stop is unconfirmed and nothing is taken.
+   * @param mode - how the instruction meets running work.
+   * @returns `started`, `merged`, `queued`, `replacing`, or `stuck` when the work could not be stopped and nothing is taken.
    */
-  async start(sessionId: string, instruction: string): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
+  async send(sessionId: string, instruction: string, mode: SendMode): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
     const entry = await this.refresh(sessionId)
-    if (entry.phase === 'stopping' || entry.phase === 'stuck') return { outcome: entry.phase, work: this.snapshot(entry) }
-    if (entry.phase !== 'idle') return { outcome: await this.merge(sessionId, entry, instruction), work: this.snapshot(entry) }
-    const request = this.deps.requestId()
-    entry.phase = 'running'
-    entry.origin = 'voice'
-    entry.request = request
-    entry.turnMessages = 0
-    entry.instruction = instruction
-    entry.progress = ''
-    entry.output = ''
-    entry.ending = undefined
-    entry.result = undefined
-    this.emit(sessionId, entry, 'started', instruction, { entry: this.action('start', instruction, request) })
-    entry.submitting += 1
-    try {
-      await this.deps.prompt(sessionId, request, instruction, 'queue')
-    } catch (error) {
-      entry.ending = { kind: 'failed', text: reason(error) }
-    } finally {
-      entry.submitting -= 1
+    const answer = (outcome: WorkOutcome): { outcome: WorkOutcome; work: WorkSnapshot } => ({ outcome, work: this.snapshot(entry) })
+    if (entry.phase === 'stuck') return answer('stuck')
+    if (entry.phase === 'stopping') {
+      this.hold(sessionId, entry, instruction, mode)
+      return answer('replacing')
     }
-    if (entry.ending?.kind === 'failed') this.settle(sessionId, entry)
-    else this.schedule(sessionId, entry, POLL_MS)
-    return { outcome: 'started', work: this.snapshot(entry) }
+    // A background job outlives its turn: replacing the work ends it as well.
+    if (entry.phase === 'idle' && (mode !== 'replace' || entry.jobs === 0)) {
+      const request = this.deps.requestId('start')
+      await this.launch(sessionId, entry, { request, instruction }, this.action('start', instruction, request))
+      return answer('started')
+    }
+    if (mode === 'add') return answer(await this.merge(sessionId, entry, instruction))
+    if (mode === 'next') return answer(await this.enqueue(sessionId, entry, instruction))
+    const request = this.deps.requestId('replace')
+    entry.held = { request, instruction }
+    await this.halt(sessionId, entry, 'voice', this.action('replace', instruction, request))
+    return answer('replacing')
   }
 
   /**
-   * Add an instruction to the running work.
-   * @param sessionId - session.
-   * @param instruction - what to add.
-   * @returns `merged`, `none` when nothing runs, or `stopping` / `stuck` when a stop is unconfirmed.
-   */
-  async add(sessionId: string, instruction: string): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
-    const entry = await this.refresh(sessionId)
-    if (entry.phase === 'idle') return { outcome: 'none', work: this.snapshot(entry) }
-    if (entry.phase === 'stopping' || entry.phase === 'stuck') return { outcome: entry.phase, work: this.snapshot(entry) }
-    return { outcome: await this.merge(sessionId, entry, instruction), work: this.snapshot(entry) }
-  }
-
-  /**
-   * Stop the session's work: cancel the turn, drop queued inputs, kill background jobs, and confirm against the session.
+   * Stop the session's work: cancel the turn, drop queued and held instructions, kill background jobs, and confirm against the session.
    * The cancellation is sent again every {@link STOP_RETRY_MS}; without confirmation by {@link STOP_GIVE_UP_MS} the work is `stuck`.
    * @param sessionId - session.
    * @param by - who asks: the voice assistant, which then speaks of the outcome, or the user on screen.
@@ -282,18 +283,9 @@ export class WorkTracker {
   async stop(sessionId: string, by: WorkOrigin): Promise<{ outcome: WorkOutcome; work: WorkSnapshot }> {
     const entry = await this.refresh(sessionId)
     if (entry.phase === 'idle' && entry.jobs === 0) return { outcome: 'none', work: this.snapshot(entry) }
-    if (entry.phase !== 'stopping') {
-      entry.phase = 'stopping'
-      entry.stopBy = by
-      entry.stopAt = this.deps.now()
-      entry.stopJobs = false
-      entry.quietReads = 0
-      this.emit(sessionId, entry, 'stopping', undefined, by === 'voice' ? { entry: this.action('stop', '') } : {})
-    }
-    if (entry.jobs > 0) entry.stopJobs = true
-    entry.cancelAt = this.deps.now()
-    await this.deps.cancel(sessionId).catch(() => undefined)
-    await this.read(sessionId, entry)
+    const dropped = entry.held !== undefined
+    entry.held = undefined
+    await this.halt(sessionId, entry, by, by === 'voice' ? this.action('stop', '') : undefined, dropped)
     return { outcome: 'stopping', work: this.snapshot(entry) }
   }
 
@@ -314,8 +306,9 @@ export class WorkTracker {
       this.carryOver(sessionId, entry)
       const opens = entry.turnMessages === 0
       entry.turnMessages += 1
-      if (message.voice) {
+      if (message.request !== undefined) {
         entry.origin = 'voice'
+        this.arrive(sessionId, entry, message.request, opens)
         return
       }
       if (message.text === '') return
@@ -355,6 +348,7 @@ export class WorkTracker {
   }
 
   private snapshot(entry: Entry): WorkSnapshot {
+    const next = [...(entry.held === undefined ? [] : [entry.held]), ...entry.upcoming].map(({ instruction }) => instruction)
     return {
       phase: entry.phase,
       origin: entry.origin,
@@ -362,6 +356,7 @@ export class WorkTracker {
       progress: entry.progress,
       ...(entry.result === undefined ? {} : { result: entry.result }),
       jobs: entry.jobs,
+      ...(next.length === 0 ? {} : { next }),
       seq: entry.seq,
     }
   }
@@ -372,8 +367,9 @@ export class WorkTracker {
     if (entry === undefined) {
       entry = {
         phase: 'idle', origin: 'screen', request: undefined, turnMessages: 0, stopBy: undefined,
-        instruction: '', progress: '', output: '', ending: undefined, result: undefined, events: [], seq: 0,
-        waiters: new Set(), timer: undefined, submitting: 0, jobs: 0, stopAt: 0, cancelAt: 0, stopJobs: false, quietReads: 0, guardUntil: 0,
+        instruction: '', progress: '', output: '', ending: undefined, result: undefined,
+        upcoming: [], held: undefined, events: [], seq: 0,
+        waiters: new Set(), timer: undefined, submitting: 0, jobs: 0, stopAt: 0, cancelAt: 0, stopJobs: false, quietReads: 0, quietAt: undefined, guardUntil: 0,
         reading: undefined, touched: this.deps.now(),
       }
       this.entries.set(sessionId, entry)
@@ -450,8 +446,108 @@ export class WorkTracker {
     this.schedule(sessionId, entry, POLL_MS)
   }
 
+  /**
+   * Begin work with an instruction on a session where nothing runs.
+   * @param entry - the session's entry.
+   * @param opening - instruction and request id of the message.
+   * @param record - record entry of the command; undefined when the record has it already.
+   */
+  private async launch(sessionId: string, entry: Entry, { request, instruction }: Pending, record: ActionEntry | undefined): Promise<void> {
+    entry.phase = 'running'
+    entry.origin = 'voice'
+    entry.request = request
+    entry.turnMessages = 0
+    entry.instruction = instruction
+    entry.progress = ''
+    entry.output = ''
+    entry.ending = undefined
+    entry.result = undefined
+    this.emit(sessionId, entry, 'started', instruction, record === undefined ? {} : { entry: record })
+    entry.submitting += 1
+    try {
+      await this.deps.prompt(sessionId, request, instruction, 'queue')
+    } catch (error) {
+      entry.ending = { kind: 'failed', text: reason(error) }
+    } finally {
+      entry.submitting -= 1
+    }
+    // A stop that came meanwhile settles the work itself.
+    if ((entry.phase as WorkPhase) === 'stopping') return
+    if (entry.ending?.kind === 'failed') this.settle(sessionId, entry)
+    else this.schedule(sessionId, entry, POLL_MS)
+  }
+
+  /** Put an instruction in the session's queue, for a turn after the running one. */
+  private async enqueue(sessionId: string, entry: Entry, instruction: string): Promise<WorkOutcome> {
+    const item = { request: this.deps.requestId('next'), instruction }
+    // Known before the session takes it: its turn may open before the session answers.
+    entry.upcoming.push(item)
+    entry.submitting += 1
+    try {
+      await this.deps.prompt(sessionId, item.request, instruction, 'queue')
+    } catch (error) {
+      entry.upcoming = entry.upcoming.filter(other => other !== item)
+      throw new WorkError(reason(error))
+    } finally {
+      entry.submitting -= 1
+    }
+    this.emit(sessionId, entry, 'queued', instruction, { entry: this.action('next', instruction, item.request) })
+    return 'queued'
+  }
+
+  /** A queued instruction reached the agent: it is the work of the turn it opens, or part of the turn it joins. */
+  private arrive(sessionId: string, entry: Entry, request: string, opens: boolean): void {
+    const item = entry.upcoming.find(other => other.request === request)
+    if (item === undefined) return
+    entry.upcoming = entry.upcoming.filter(other => other !== item)
+    if (opens) entry.request = request
+    entry.instruction = opens || entry.instruction === '' ? item.instruction : `${entry.instruction}\n${item.instruction}`
+    this.emit(sessionId, entry, 'started', item.instruction)
+  }
+
+  /** Keep an instruction until the stop under way is confirmed. */
+  private hold(sessionId: string, entry: Entry, instruction: string, mode: SendMode): void {
+    const { held } = entry
+    if (held !== undefined && mode !== 'replace') {
+      entry.held = { request: held.request, instruction: `${held.instruction}\n${instruction}` }
+      this.emit(sessionId, entry, 'queued', instruction, { entry: this.action('add', instruction, held.request) })
+      return
+    }
+    // After a stop asked for on its own the instruction is new work; in place of a held one it is a replacement.
+    const action = held === undefined ? 'start' : 'replace'
+    const request = this.deps.requestId(action)
+    entry.held = { request, instruction }
+    this.emit(sessionId, entry, 'queued', instruction, { entry: this.action(action, instruction, request) })
+  }
+
+  /**
+   * Ask for the stop of the work, or take over one under way, and read the session once.
+   * @param by - who asks.
+   * @param record - record entry of the command.
+   * @param anew - the command changes a stop under way: it is reported and recorded although one runs.
+   */
+  private async halt(sessionId: string, entry: Entry, by: WorkOrigin, record: ActionEntry | undefined, anew = false): Promise<void> {
+    const under = entry.phase === 'stopping'
+    if (!under || anew) {
+      entry.phase = 'stopping'
+      entry.stopBy = by
+      if (!under) {
+        entry.stopAt = this.deps.now()
+        entry.stopJobs = false
+        entry.quietReads = 0
+        entry.quietAt = undefined
+      }
+      this.emit(sessionId, entry, 'stopping', undefined, record === undefined ? {} : { entry: record })
+    }
+    entry.upcoming = []
+    if (entry.jobs > 0) entry.stopJobs = true
+    entry.cancelAt = this.deps.now()
+    await this.deps.cancel(sessionId).catch(() => undefined)
+    await this.read(sessionId, entry)
+  }
+
   private async merge(sessionId: string, entry: Entry, instruction: string): Promise<WorkOutcome> {
-    const request = this.deps.requestId()
+    const request = this.deps.requestId('start')
     entry.submitting += 1
     try {
       await this.deps.prompt(sessionId, request, ADDED_MARK + instruction, 'steer')
@@ -480,10 +576,11 @@ export class WorkTracker {
   /**
    * Report how a turn ended, with the turn's own origin.
    * The assistant speaks of a stop it asked for, and of how its own turn ended unless the user stopped it on screen.
+   * It does not speak of work that `replaced` says an instruction takes the place of.
    */
-  private conclude(sessionId: string, entry: Entry, ending: Ending, stopBy: WorkOrigin | undefined): void {
+  private conclude(sessionId: string, entry: Entry, ending: Ending, stopBy: WorkOrigin | undefined, replaced = false): void {
     const text = ending.kind === 'done' ? entry.output : ending.text
-    const speak = ending.kind === 'stopped' ? stopBy === 'voice' : entry.origin === 'voice' && stopBy !== 'screen'
+    const speak = !replaced && (ending.kind === 'stopped' ? stopBy === 'voice' : entry.origin === 'voice' && stopBy !== 'screen')
     entry.progress = ''
     entry.output = ''
     entry.turnMessages = 0
@@ -491,17 +588,21 @@ export class WorkTracker {
     this.emit(sessionId, entry, ending.kind, text, { speak, entry: this.notice(ending.kind, text, entry) })
   }
 
-  /** The work is over: report how its last turn ended and return to `idle`. */
+  /** The work is over: report how its last turn ended and return to `idle`, or begin the held instruction. */
   private settle(sessionId: string, entry: Entry): void {
     const stopBy = entry.phase === 'stopping' || entry.phase === 'stuck' ? entry.stopBy : undefined
     const ending = entry.ending ?? { kind: stopBy === undefined ? 'done' : 'stopped', text: '' }
-    if (stopBy !== undefined && entry.stopJobs) entry.guardUntil = this.deps.now() + STOP_AFTERMATH_MS
+    const { held } = entry
+    if (stopBy !== undefined && entry.stopJobs && held === undefined) entry.guardUntil = this.deps.now() + STOP_AFTERMATH_MS
     entry.timer?.()
     entry.timer = undefined
     entry.phase = 'idle'
     entry.stopBy = undefined
     entry.ending = undefined
-    this.conclude(sessionId, entry, ending, stopBy)
+    entry.upcoming = []
+    entry.held = undefined
+    this.conclude(sessionId, entry, ending, stopBy, held !== undefined)
+    if (held !== undefined) void this.launch(sessionId, entry, held, undefined)
   }
 
   private schedule(sessionId: string, entry: Entry, ms: number): void {
@@ -556,13 +657,21 @@ export class WorkTracker {
     if (entry.jobs > 0) entry.stopJobs = true
     if (!active && entry.jobs === 0) {
       entry.quietReads += 1
-      if (entry.submitting === 0 && (!entry.stopJobs || entry.quietReads >= 2)) this.settle(sessionId, entry)
+      entry.quietAt ??= now
+      // The turn a killed job opens is cancelled before a held instruction begins, not together with it.
+      const clear = entry.held === undefined || !entry.stopJobs || now - entry.quietAt >= STOP_AFTERMATH_MS
+      if (entry.submitting === 0 && clear && (!entry.stopJobs || entry.quietReads >= 2)) this.settle(sessionId, entry)
       return
     }
+    // A turn that opens after a quiet read is a stop of its own.
+    if (entry.held !== undefined && entry.quietAt !== undefined) entry.stopAt = now
     entry.quietReads = 0
+    entry.quietAt = undefined
     if (now - entry.stopAt >= STOP_GIVE_UP_MS) {
+      const dropped = entry.held?.instruction ?? ''
       entry.phase = 'stuck'
-      this.emit(sessionId, entry, 'stuck', undefined, { speak: entry.stopBy === 'voice', entry: this.notice('stuck', '', entry) })
+      entry.held = undefined
+      this.emit(sessionId, entry, 'stuck', dropped, { speak: entry.stopBy === 'voice' || dropped !== '', entry: this.notice('stuck', dropped, entry) })
     } else if (now - entry.cancelAt >= STOP_RETRY_MS) {
       entry.cancelAt = now
       void this.deps.cancel(sessionId).catch(() => undefined)

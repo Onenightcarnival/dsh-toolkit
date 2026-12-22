@@ -15,6 +15,16 @@ test('describeWork states what runs and how the latest work ended', () => {
   assert.equal(describeWork({ ...DONE, jobs: 1 }), 'The agent is idle; 1 background job(s) it started still run. The latest work is finished. Result: 已整理 12 个文件。')
 })
 
+test('describeWork names what waits and gives a result in full when asked for detail', () => {
+  assert.equal(describeWork({ ...RUNNING, next: ['跑一遍测试', '写总结'] }), 'The agent is working on: 整理下载目录 顺便去重. Latest progress: 读取目录 Next: 跑一遍测试; 写总结')
+  assert.match(describeWork({ ...RUNNING, phase: 'stopping', next: ['改做注册页'] }), / Next: 改做注册页$/)
+  const long = { ...DONE, result: { kind: 'done' as const, text: 'x'.repeat(4000), time: 1 } }
+  assert.ok(describeWork(long).endsWith(`${'x'.repeat(1500)}…`))
+  assert.ok(describeWork(long, true).endsWith(`Result: ${'x'.repeat(4000)}`))
+  assert.doesNotMatch(describeWork({ ...RUNNING, result: DONE.result }), /12 个文件/)
+  assert.match(describeWork({ ...RUNNING, result: DONE.result }, true), /The latest work is finished\. Result: 已整理 12 个文件。$/)
+})
+
 test('a note is announced exactly when its event says so', () => {
   const event = (kind: WorkEventKind, text?: string, speak?: true) => ({ seq: 1, kind, time: 0, ...(text === undefined ? {} : { text }), ...(speak === true ? { speak } : {}) })
   assert.deepEqual(noteOf(event('done', '好了', true)), { text: 'The work is finished. Result: 好了', announce: true })
@@ -22,6 +32,7 @@ test('a note is announced exactly when its event says so', () => {
   assert.deepEqual(noteOf(event('done', '好了'), true), { text: 'The work is finished. Result: 好了', announce: false })
   assert.equal(noteOf(event('stopped', undefined, true))?.announce, true)
   assert.equal(noteOf(event('stopped'))?.announce, false)
+  assert.match(noteOf(event('stuck', '改做注册页', true))?.text ?? '', /This did not begin and no longer waits: 改做注册页$/)
   assert.deepEqual(noteOf(event('typed', '把这三个用例修掉')), { text: 'The user typed to the agent on screen: 把这三个用例修掉 (Background: do not mention it unless the user asks.)', announce: false })
   assert.match(noteOf(event('waiting', 'approval', true))?.text ?? '', /Ask the user to look at the screen/)
   assert.doesNotMatch(noteOf(event('waiting', 'approval'))?.text ?? '', /Ask the user/)
@@ -33,10 +44,12 @@ test('a stop is called confirmed only when the workspace shows nothing running',
   assert.match(commandReply('stop', 'stopping', { ...RUNNING, phase: 'stopping' }), /^Stopping; not confirmed yet/)
   assert.match(commandReply('stop', 'stopping', { ...DONE, result: { kind: 'stopped', text: '', time: 1 } }), /^Stopped\. The workspace confirmed/)
   assert.match(commandReply('stop', 'none', DONE), /nothing to stop/)
-  assert.match(commandReply('start', 'stuck', { ...RUNNING, phase: 'stuck' }), /stop button on screen/)
-  assert.match(commandReply('add', 'none', DONE), /Use start_task/)
-  assert.match(commandReply('start', 'merged', RUNNING), /^Added to the work in progress/)
-  assert.equal(commandReply('start', 'started', { ...DONE, result: { kind: 'failed', text: 'no model', time: 1 } }), 'The work could not start: no model')
+  assert.match(commandReply('add', 'stuck', { ...RUNNING, phase: 'stuck' }), /stop button on screen/)
+  assert.match(commandReply('add', 'merged', RUNNING), /^Added to the work in progress/)
+  assert.match(commandReply('next', 'queued', RUNNING), /^Queued\. It begins by itself after the current work/)
+  assert.match(commandReply('replace', 'replacing', { ...RUNNING, phase: 'stopping' }), /begins by itself once the stop is confirmed/)
+  assert.match(commandReply('replace', 'replacing', RUNNING), /has started in its place/)
+  assert.equal(commandReply('add', 'started', { ...DONE, result: { kind: 'failed', text: 'no model', time: 1 } }), 'The work could not start: no model')
 })
 
 test('notes are marked for the model in both channels', () => {
@@ -90,6 +103,14 @@ test('memory can keep workspace notes apart from the user\'s turns', () => {
       { role: 'model', text: '有三个用例没过。' },
     ],
   })
+})
+
+test('memory tells queued and replacing instructions apart', () => {
+  const { turns } = memoryTurns([
+    { kind: 'action', id: 'a1', action: 'next', text: '跑一遍测试', time: 1 },
+    { kind: 'action', id: 'a2', action: 'replace', text: '改做注册页', time: 2 },
+  ])
+  assert.match(turns[0]?.text ?? '', /You queued after the work: 跑一遍测试\n\[system note\] You cancelled the work and handed over in its place: 改做注册页$/)
 })
 
 test('memory keeps the latest entries within its limits', () => {

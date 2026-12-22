@@ -30,7 +30,7 @@ export function LivePill({ sessionId, t, controller, openPanel }: LivePillProps)
       <button type="button" onClick={() => { controller.stop() }}>{t('stop')}</button>
       {working && <>
         <span>{t(work.phase === 'running' ? 'work.running.unnamed' : `work.${work.phase}`)}</span>
-        <button type="button" disabled={work.phase === 'stopping'} onClick={() => { controller.stopWork(sessionId) }}>
+        <button type="button" disabled={work.phase === 'stopping' && work.next === undefined} onClick={() => { controller.stopWork(sessionId) }}>
           {t(work.phase === 'stuck' ? 'work.retry' : 'work.stop')}
         </button>
       </>}

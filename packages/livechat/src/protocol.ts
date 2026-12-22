@@ -28,12 +28,35 @@ export const LIVE_TRANSCRIPT_API = '/api/dsh-livechat/transcript'
 
 /**
  * `GET ?session=<id>&after=<seq>&wait=<ms>`: the session's work and its events after `seq`, held up to `wait` ms until one exists.
- * `POST` `{ session, action, instruction?, by? }`: start, extend or stop the work; `by` is `voice` (default) or `screen`.
+ * `POST` `{ session, action, instruction?, by? }`: a {@link WorkCommand}; `by` is `voice` (default) or `screen`.
  */
 export const LIVE_WORK_API = '/api/dsh-livechat/work'
 
 /** Prefix of the request id of every input the voice assistant hands to a session; marks its messages in the conversation. */
 export const REQUEST_PREFIX = 'dsh-livechat:'
+
+/** How a message of the voice assistant came to open a turn: handed over, queued behind running work, or in place of cancelled work. */
+export type OpeningAction = 'start' | 'next' | 'replace'
+
+/**
+ * Request id of a message that opens a turn. The id is stored with the conversation and carries the message's mark.
+ * @param action - how the message came to open the turn.
+ * @param unique - unique part of the id.
+ * @returns the request id.
+ */
+export function openingRequest(action: OpeningAction, unique: string): string {
+  return `${REQUEST_PREFIX}${action === 'start' ? '' : `${action}:`}${unique}`
+}
+
+/**
+ * How the message under a request id came to open its turn.
+ * @param request - request id that starts with {@link REQUEST_PREFIX}.
+ * @returns the action the id names, `start` when it names none.
+ */
+export function openingAction(request: string): OpeningAction {
+  const name = request.slice(REQUEST_PREFIX.length).split(':', 1)[0]
+  return name === 'next' || name === 'replace' ? name : 'start'
+}
 /**
  * Leading text of an instruction the voice assistant adds to a running turn. The conversation shows it as a mark:
  * a message that joins a turn has no other place for one.
@@ -151,7 +174,7 @@ export interface ActionEntry {
   /** The instruction; empty for a stop. */
   readonly text: string
   readonly time: number
-  /** Request id of the conversation message to show for the command: the one that began the work. */
+  /** Request id of the conversation message to show for the command: the one that opens its turn, or for `add` the one that began the work. */
   readonly request?: string
 }
 
@@ -200,10 +223,11 @@ export type WorkPhase = 'idle' | 'running' | 'waiting' | 'stopping' | 'stuck'
 /**
  * `started`, `merged`: an instruction of the voice assistant entered the session, or work began on screen.
  * `typed`: the user sent the agent a message on screen. `progress`: the agent said or did something.
+ * `queued`: an instruction waits for the current work to end or to stop.
  * `waiting`, `resumed`: an on-screen request opened or closed. `stopping`: a stop was requested.
- * `done`, `failed`, `stopped`: the work ended. `stuck`: the stop was not confirmed.
+ * `done`, `failed`, `stopped`: the work ended. `stuck`: the stop was not confirmed; its text is the instruction that was dropped with it.
  */
-export type WorkEventKind = 'started' | 'merged' | 'typed' | 'progress' | 'waiting' | 'resumed' | 'stopping' | 'done' | 'failed' | 'stopped' | 'stuck'
+export type WorkEventKind = 'started' | 'merged' | 'queued' | 'typed' | 'progress' | 'waiting' | 'resumed' | 'stopping' | 'done' | 'failed' | 'stopped' | 'stuck'
 
 /** Who a piece of work or a stop comes from: the voice assistant, or the user on screen. */
 export type WorkOrigin = 'voice' | 'screen'
@@ -234,18 +258,30 @@ export interface WorkSnapshot {
   readonly result?: { readonly kind: 'done' | 'failed' | 'stopped'; readonly text: string; readonly time: number }
   /** Background jobs of the session that had not settled at the latest state read. */
   readonly jobs: number
+  /** Instructions of the voice assistant that wait for the current work to end or to stop, in order; absent for none. */
+  readonly next?: readonly string[]
   /** `seq` of the latest event; 0 before the first. */
   readonly seq: number
 }
 
-/** `start`: begin, or merge into running work. `add`: extend running work only. `stop`: cancel and confirm. */
-export type WorkAction = 'start' | 'add' | 'stop'
+/** An action of the voice record: an {@link OpeningAction}, an instruction added to work, or a stop. */
+export type WorkAction = OpeningAction | 'add' | 'stop'
 
 /**
- * `started`: new work began. `merged`: the instruction joined running work. `none`: nothing was running.
- * `stopping`: the stop is under way, or one is and nothing else is accepted. `stuck`: the work could not be stopped and takes nothing.
+ * How an instruction meets running work. `add`: joins it. `next`: runs after it as work of its own. `replace`: runs in its place once it has stopped.
+ * With nothing running each of them begins new work.
  */
-export type WorkOutcome = 'started' | 'merged' | 'none' | 'stopping' | 'stuck'
+export type SendMode = 'add' | 'next' | 'replace'
+
+/** A command over the work: hand it an instruction, or cancel it and confirm. */
+export type WorkCommand = SendMode | 'stop'
+
+/**
+ * `started`: new work began. `merged`: the instruction joined running work. `queued`: it runs after the current work.
+ * `replacing`: it runs once a stop under way is confirmed. `none`: there was nothing to stop. `stopping`: the stop is under way.
+ * `stuck`: the work could not be stopped and takes nothing.
+ */
+export type WorkOutcome = 'started' | 'merged' | 'queued' | 'replacing' | 'none' | 'stopping' | 'stuck'
 
 export interface LiveWorkResponse {
   readonly ok: true
@@ -263,7 +299,6 @@ export interface LiveFunctionCall {
   readonly args: Readonly<Record<string, unknown>>
 }
 
-export const START_TASK = 'start_task'
-export const ADD_TO_TASK = 'add_to_task'
+export const SEND_TASK = 'send_task'
 export const STOP_TASK = 'stop_task'
 export const TASK_STATUS = 'task_status'

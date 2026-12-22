@@ -53,19 +53,21 @@ export function WorkStrip({ sessionId, t, controller, state }: WorkStripProps): 
   }
 
   const instruction = headline(work.instruction)
+  const next = work.next?.map(headline).join(' · ')
   const text = work.phase === 'running'
     ? instruction === '' ? t('work.running.unnamed') : t('work.running', { instruction })
     : t(`work.${work.phase}`)
   return (
     <div className="dsh-livechat-work" data-phase={work.phase} role="status">
       <span className="dsh-livechat-work-mark" />
-      <span className="dsh-livechat-work-text" title={work.instruction}>
+      <span className="dsh-livechat-work-text" title={next === undefined ? work.instruction : `${work.instruction}\n${t('work.next', { instruction: next })}`}>
         {text}
         {failure !== undefined
           ? <span className="dsh-livechat-work-detail" data-error="true">{failure}</span>
           : work.phase === 'running' && work.progress !== '' && <span className="dsh-livechat-work-detail">{headline(work.progress)}</span>}
+        {next !== undefined && <span className="dsh-livechat-work-detail">{t('work.next', { instruction: next })}</span>}
       </span>
-      <button type="button" data-kind="stop" disabled={work.phase === 'stopping'} onClick={() => { controller.stopWork(sessionId) }}>
+      <button type="button" data-kind="stop" disabled={work.phase === 'stopping' && next === undefined} onClick={() => { controller.stopWork(sessionId) }}>
         {t(work.phase === 'stuck' ? 'work.retry' : 'work.stop')}
       </button>
     </div>

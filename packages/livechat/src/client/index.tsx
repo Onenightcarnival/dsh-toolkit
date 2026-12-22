@@ -138,7 +138,7 @@ function reveal(mark: HTMLElement): true {
 
 /**
  * Bring a conversation message of the voice assistant into view.
- * @param request - request id of the message that began the work.
+ * @param request - request id of the message that opened the turn.
  * @param added - text of a message added to that work; the message that began the work is shown when it is not found.
  * @returns false when the message is not rendered.
  */
@@ -170,7 +170,7 @@ export function apply(ctx: ClientContext): void {
         case 'done': return [t('work.done'), detail].filter(Boolean).join(' ')
         case 'failed': return t('work.failed', { detail })
         case 'stopped': return t('work.stopped')
-        case 'stuck': return t('work.stuck')
+        case 'stuck': return t(detail === '' ? 'work.stuck' : 'work.stuck.dropped')
         case 'waiting': return t('work.waiting')
         default: return undefined
       }

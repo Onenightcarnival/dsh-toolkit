@@ -12,10 +12,11 @@
  */
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
-  ADD_TO_TASK, MAX_WORK_WAIT_MS, START_TASK, STOP_TASK, TASK_STATUS,
-  interactionMode, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkAction, type WorkEvent,
+  MAX_WORK_WAIT_MS, SEND_TASK, STOP_TASK, TASK_STATUS,
+  interactionMode, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
   type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
+import { sendMode } from '../instructions.ts'
 import { captureFailure, type ScreenCapture, type ScreenFailure } from './screen.ts'
 import { floatToPcm16 } from './base64.ts'
 import { INPUT_SAMPLE_RATE, type LiveSessionDeps, type LiveState } from './live-session.ts'
@@ -101,8 +102,8 @@ export interface LiveDeps {
   clearTranscript(session: string): Promise<void>
   /** Read a session's work and its events after `after`, held up to `waitMs` until one exists. */
   work(session: string, after: number, waitMs: number, signal: AbortSignal): Promise<{ work: WorkSnapshot; events: readonly WorkEvent[] }>
-  /** Start, extend or stop a session's work, as the voice assistant or as the user on screen. */
-  command(session: string, action: WorkAction, by: WorkOrigin, instruction?: string): Promise<{ work: WorkSnapshot; outcome: WorkOutcome }>
+  /** Hand a session an instruction or stop its work, as the voice assistant or as the user on screen. */
+  command(session: string, action: WorkCommand, by: WorkOrigin, instruction?: string): Promise<{ work: WorkSnapshot; outcome: WorkOutcome }>
   /** Whether the session is the one shown in the main view. */
   isShown(sessionId: string): boolean
   now(): number
@@ -122,7 +123,7 @@ export interface LiveError {
 }
 
 /**
- * A command of the voice record, named from the conversation: the one that began work under `request`,
+ * A command of the voice record, named from the conversation: the one whose message opened a turn under `request`,
  * or the one that added `text` to work.
  */
 export type FocusTarget = { readonly request: string } | { readonly text: string }
@@ -256,7 +257,7 @@ export class LiveController implements Observable<LiveCallState> {
   /**
    * Ask the session's voice assistant page to show the command behind a conversation message.
    * @param sessionId - session of the message.
-   * @param target - request id of a message that began work, or text of a message added to work.
+   * @param target - request id of a message that opened a turn, or text of a message added to work.
    */
   focusEntry(sessionId: string, target: FocusTarget): void {
     this.publish({ focus: { sessionId, serial: (this.state.focus?.serial ?? 0) + 1, ...target } })
@@ -598,9 +599,9 @@ export class LiveController implements Observable<LiveCallState> {
     if (call.name === TASK_STATUS) {
       const { work } = await this.deps.work(sessionId, 0, 0, new AbortController().signal)
       this.publish({ work: { ...this.state.work, [sessionId]: work } })
-      return describeWork(work)
+      return describeWork(work, call.args.detail === true || call.args.detail === 'true')
     }
-    const action: WorkAction | undefined = call.name === START_TASK ? 'start' : call.name === ADD_TO_TASK ? 'add' : call.name === STOP_TASK ? 'stop' : undefined
+    const action: WorkCommand | undefined = call.name === SEND_TASK ? sendMode(call.args.mode) : call.name === STOP_TASK ? 'stop' : undefined
     if (action === undefined) return `Unknown function: ${call.name}`
     const instruction = typeof call.args.instruction === 'string' ? call.args.instruction.trim() : ''
     if (action !== 'stop' && instruction === '') return 'The instruction is empty; nothing was taken.'

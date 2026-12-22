@@ -1,4 +1,4 @@
-import { liveInstructions, TASK_FUNCTIONS } from './instructions.ts'
+import { liveInstructions, parameterSchema, TASK_FUNCTIONS } from './instructions.ts'
 import { QWEN_MODEL, type LiveSettings } from './protocol.ts'
 
 /** Only the provider diagnostic fields are displayed. The API key stays out of errors. */
@@ -20,15 +20,9 @@ export function qwenRefusal(status: number, requestHeader: string | undefined, b
 
 /** The task functions as Bailian realtime tools. */
 function tools() {
-  return TASK_FUNCTIONS.map(({ name, description, instruction }) => ({
+  return TASK_FUNCTIONS.map(task => ({
     type: 'function',
-    function: {
-      name,
-      description,
-      parameters: instruction === undefined
-        ? { type: 'object', properties: {} }
-        : { type: 'object', properties: { instruction: { type: 'string', description: instruction } }, required: ['instruction'] },
-    },
+    function: { name: task.name, description: task.description, parameters: parameterSchema(task) },
   }))
 }
 

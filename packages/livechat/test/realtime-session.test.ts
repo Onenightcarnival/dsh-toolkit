@@ -226,9 +226,9 @@ test('a function call is raised with its arguments and answered once its respons
   const h = harness(t)
   const peer = await h.live()
   peer.emit('response.created')
-  peer.emit('response.function_call_arguments.done', { call_id: 'call_1', name: 'start_task', arguments: '{"instruction":"整理下载目录"}' })
-  assert.equal(h.log.at(-1), 'call:call_1:start_task:{"instruction":"整理下载目录"}')
-  h.session.respond({ id: 'call_1', name: 'start_task', args: {} }, { result: 'Started.' })
+  peer.emit('response.function_call_arguments.done', { call_id: 'call_1', name: 'send_task', arguments: '{"instruction":"整理下载目录"}' })
+  assert.equal(h.log.at(-1), 'call:call_1:send_task:{"instruction":"整理下载目录"}')
+  h.session.respond({ id: 'call_1', name: 'send_task', args: {} }, { result: 'Started.' })
   assert.deepEqual(peer.sent, [])
   peer.emit('response.done', { response: { status: 'completed' } })
   assert.deepEqual(peer.sent, [

@@ -15,7 +15,7 @@ export interface LivePanelProps {
   readonly controller: LiveController
   /**
    * Bring a conversation message of the voice assistant into view: the one that added `added` to work when given,
-   * else the one that began work under the request id. False when it is not rendered.
+   * else the one under the request id. False when it is not rendered.
    */
   readonly jump: (request: string, added?: string) => boolean
 }
@@ -108,7 +108,7 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
     if (focus === undefined) return undefined
     const target = entries.find((entry) => {
       if (!('kind' in entry) || entry.kind !== 'action') return false
-      return 'text' in focus ? entry.action === 'add' && sameText(entry.text, focus.text) : entry.action === 'start' && entry.request === focus.request
+      return 'text' in focus ? entry.action === 'add' && sameText(entry.text, focus.text) : entry.action !== 'add' && entry.request === focus.request
     })
     if (target === undefined || !('id' in target)) return undefined
     const row = [...scroller.current?.querySelectorAll<HTMLElement>('[data-entry]') ?? []].find(item => item.dataset.entry === target.id)

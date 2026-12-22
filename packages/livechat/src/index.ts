@@ -18,7 +18,7 @@ import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http
 import { OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
   DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
-  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, REQUEST_PREFIX,
+  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, openingRequest,
   type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
@@ -229,7 +229,7 @@ function applyImpl(ctx: Context, config?: Config): void {
       return () => { clearTimeout(timer) }
     },
     id: () => randomUUID(),
-    requestId: () => REQUEST_PREFIX + randomUUID(),
+    requestId: action => openingRequest(action, randomUUID()),
   })
   ctx.effect(() => () => { work.dispose() }, 'dsh-livechat: work')
   ctx.inject(['sessionController'], (scope) => {
@@ -391,14 +391,13 @@ function applyImpl(ctx: Context, config?: Config): void {
     const session = sessionOf(body?.session)
     const action: unknown = body?.action
     if (action === 'stop') return { ok: true, events: [], ...await work.stop(session, body?.by === 'screen' ? 'screen' : 'voice') }
-    if (action !== 'start' && action !== 'add') throw new RouteError(400, 'invalid', 'action must be start, add or stop')
+    if (action !== 'add' && action !== 'next' && action !== 'replace') throw new RouteError(400, 'invalid', 'action must be add, next, replace or stop')
     if (!tasksAvailable()) throw new WorkError('tasks are not available in this composition')
     const instruction: unknown = body?.instruction
     if (typeof instruction !== 'string' || instruction.trim() === '' || instruction.length > MAX_WORK_INSTRUCTION) {
       throw new RouteError(400, 'invalid', `instruction must be 1 to ${String(MAX_WORK_INSTRUCTION)} characters`)
     }
-    if (action === 'add') return { ok: true, events: [], ...await work.add(session, instruction.trim()) }
-    return { ok: true, events: [], ...await work.start(session, instruction.trim()) }
+    return { ok: true, events: [], ...await work.send(session, instruction.trim(), action) }
   })
 
   route(LIVE_TRANSCRIPT_API, 'transcript', async (req): Promise<LiveTranscriptResponse> => {

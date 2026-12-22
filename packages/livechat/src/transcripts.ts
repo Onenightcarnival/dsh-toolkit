@@ -14,7 +14,7 @@ export class TranscriptError extends Error {
 /** Session ids usable as a file name. */
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
-const ACTIONS = ['start', 'add', 'stop'] as const
+const ACTIONS = ['start', 'add', 'next', 'replace', 'stop'] as const
 const NOTICES = ['typed', 'waiting', 'done', 'failed', 'stopped', 'stuck'] as const
 const TOKEN = /^[!-~]{1,200}$/
 

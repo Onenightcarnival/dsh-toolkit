@@ -27,11 +27,15 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 
 | 对智能体的动作 | 用户 | 语音助手 |
 |---|---|---|
-| 发起任务 | 在输入框发送 | `start_task` |
-| 追加要求 | 在输入框发送 | `add_to_task`，并入正在运行的回合 |
+| 发起任务 | 在输入框发送 | `send_task` |
+| 追加要求 | 在输入框发送 | `send_task`，`mode` 为 `add`（默认），并入正在运行的回合 |
+| 做完再做 | 在输入框发送 | `send_task`，`mode` 为 `next`，在当前回合结束后另起回合 |
+| 取消重派 | 停止后在输入框发送 | `send_task`，`mode` 为 `replace`，停止当前任务，核实后开始新任务 |
 | 停止 | 「停止任务」，或输入框的停止 | `stop_task` |
-| 查询 | 查看对话 | `task_status` |
+| 查询 | 查看对话 | `task_status`，`detail` 为 `true` 时返回最近结果的全文（至多 4000 字符） |
 | 审批、回答 | 在屏幕上处理 | 不支持；提醒用户查看屏幕 |
+
+没有任务运行时，`send_task` 的三种 `mode` 都直接开始新任务。未给出或无法识别的 `mode` 按 `add` 处理。
 
 「停止任务」与 `stop_task` 取消回合、丢弃排队的输入并结束智能体启动的后台任务。输入框的停止由 `dsh` 提供，保留排队的输入和后台任务。
 
@@ -47,6 +51,8 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 | 收起右侧栏 | 通话保持；会话标题栏显示「通话中」「挂断」与「停止任务」 |
 | 交办任务 | 说出要办的事。语音助手把指令作为用户消息交给智能体，主区该消息上方显示「语音助手交办」 |
 | 追加要求 | 任务进行中提出的新要求并入当前任务，主区该消息开头显示「语音助手追加」 |
+| 做完再做 | 说明做完当前任务再做的事排队等候，任务状态显示「接下来：…」。轮到时主区该消息上方显示「语音助手交办 · 做完再做」 |
+| 取消重派 | 说明放弃当前任务、改做别的事。当前任务停止后新任务自动开始，主区该消息上方显示「语音助手取消重派」 |
 | 停止任务 | 口头说停，或点击「停止任务」 |
 
 断句、打断与回复由模型在服务端完成。同一时刻只有一个通话。
@@ -60,6 +66,7 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 | 归属 | 按回合判断：语音助手向该回合给过指令即属于语音助手；由用户打字的消息开启的回合属于用户；没有消息开启的回合（如后台任务结束后自动开始的回合）沿用上一个回合。排队的消息在前一个回合结束后各自成为新回合，结果分别告知 |
 | 审批或提问 | 在主区处理，通话不受影响。语音助手交办的任务等待回应时，提醒用户查看屏幕 |
 | 停止 | 重复取消，直到会话没有运行中的回合、排队的输入和后台任务；经此核实后才显示「已停止」。口头要求的停止由语音助手告知结果，屏幕上点击的停止只在屏幕上确认 |
+| 取消重派 | 按「停止」的方式结束当前任务，包括排队的输入和后台任务，已完成的改动保留。核实停止后开始新任务；当前任务有后台任务时，再等待 3 秒。停止期间交办的事同样等到核实后开始。停止未核实或再次要求停止时，新任务不开始 |
 | 停止未核实 | 10 秒后任务状态显示「没能停下，任务仍在运行」与「再试一次」 |
 
 任务状态显示在通话控件上方，通话与否都显示：
@@ -68,6 +75,7 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 |---|---|
 | 正在做：… | 智能体的回合正在运行；指令之后是最新一步 |
 | 等待你在屏幕上回应 | 智能体在等待审批或回答 |
+| 接下来：… | 排队的任务，或停止后开始的任务，附在当前状态之后 |
 | 正在停止… | 已请求停止，尚未核实 |
 | 没能停下，任务仍在运行 | 停止未在时限内核实 |
 | 智能体已空闲，N 个后台任务仍在运行 | 回合已结束，它启动的后台任务仍在运行；「停止任务」结束它们 |
@@ -80,12 +88,12 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 | 条目 | 内容 |
 |---|---|
 | 我 / 助手 | 双方语音的转写；被打断的回复带标注 |
-| 交办 / 追加 / 要求停止 | 语音助手对智能体的操作及指令 |
+| 交办 / 追加 / 做完再做 / 取消重派 / 要求停止 | 语音助手对智能体的操作及指令 |
 | 用户在主区发送 / 等待在屏幕上回应 / 结果 / 失败 / 已停止 / 没能停下 | 语音助手收到的任务变化 |
 | 通话开始 / 通话结束 | 通话的起止时间；接通时带上的记录条数 |
 
-- 操作与任务变化条目右侧的箭头把主区滚动到对应的消息：追加条目指向它追加的那条消息，其余指向开始该任务的消息。消息由语音助手发出且已在主区渲染时有效。
-- 主区的「语音助手交办」与「语音助手追加」标记打开「语音助手」页并定位到对应的条目。
+- 操作与任务变化条目右侧的箭头把主区滚动到对应的消息：追加条目指向它追加的那条消息，交办、做完再做和取消重派条目指向各自的消息，其余指向开始该任务的消息。消息由语音助手发出且已在主区渲染时有效。
+- 主区的「语音助手交办」「语音助手交办 · 做完再做」「语音助手取消重派」与「语音助手追加」标记打开「语音助手」页并定位到对应的条目。
 - 指令与任务结果显示为去掉 Markdown 符号的纯文本，至多三行；完整内容在主区对话中。
 - 「清空记录」删除该会话的记录与语音助手对该会话的记忆。
 
@@ -117,7 +125,7 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 | 密钥 | 由 `dsh` 凭证服务解析，只在本机服务进程内使用；Gemini 使用短期令牌，本机服务携带密钥完成火山引擎、百炼 WebSocket 握手或 OpenAI WebRTC SDP 交换 |
 | 语音记录 | 保存在本机 `$DSH_HOME/livechat/transcripts/`；音频不落盘 |
 | 任务指令 | 由语音模型根据通话内容拟定，发送到会话智能体所用的模型 |
-| 任务状态与结果 | 通话期间以文本发送到所选语音服务：指令、用户在主区发送的消息、最新一步，以及智能体的最终回复（至多 1500 字符） |
+| 任务状态与结果 | 通话期间以文本发送到所选语音服务：指令、用户在主区发送的消息、最新一步，以及智能体的最终回复（至多 1500 字符，用户追问详情时至多 4000 字符） |
 | 记忆 | 每次接通时，最近的语音记录以文本再次发送到所选语音服务 |
 
 ## 设置
@@ -137,7 +145,7 @@ Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture
 
 千问通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz，服务端检测语音起止。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
 
-OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起止；语音模型直接调用 `start_task`、`add_to_task`、`stop_task`、`task_status`。
+OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起止；语音模型直接调用 `send_task`、`stop_task`、`task_status`。
 
 设置保存在 `$DSH_HOME/livechat/settings.json`。
 
@@ -193,12 +201,12 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 | `GET` / `DELETE /api/dsh-livechat/transcript?session=<id>` | — | `{ ok, entries }` |
 | `POST /api/dsh-livechat/transcript` | `{ session, entries }`，至多 200 条 | `{ ok, entries: [] }` |
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`：任务状态与 `seq` 之后的事件；没有新事件时至多等待 `wait` 毫秒（上限 25000） |
-| `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `start`、`add` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
+| `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `add`、`next`、`replace` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
 
 - `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, instructions, restoreMemory }`。
-- 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`request` 是开始该任务的对话消息的请求标识。
-- `work` 为 `{ phase, origin, instruction, progress, result?, jobs, seq }`，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`none`、`stopping`、`stuck`。
-- 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头。
+- 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`action` 条目的 `action` 取 `start`、`add`、`next`、`replace` 或 `stop`。`request` 是对应对话消息的请求标识，`add` 与 `notice` 取开始该任务的消息。
+- `work` 为 `{ phase, origin, instruction, progress, result?, jobs, next?, seq }`，`next` 是等候的指令，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`queued`、`replacing`、`none`、`stopping`、`stuck`。
+- 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头；做完再做与取消重派的消息以 `dsh-livechat:next:`、`dsh-livechat:replace:` 开头，主区的标记据此显示。
 - 失败响应为 `{ ok: false, code, error }`：`unconfigured`（503）、`invalid`（4xx）、`upstream`（502）、`unreachable`（502）。
 
 ## 边界
@@ -208,6 +216,7 @@ OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起�
 - 原生全双工下，豆包在用户或助手说话期间也接收任务进度与结果，自主判断接话时机。结果可随时追问，插件不强制插播。
 - 回合制下，一轮交流结束且回复播放完毕后同步任务通知，双方安静时播报结果。两种模式都允许语音打断，屏幕共享独立控制。
 - 审批与回答在屏幕上进行，不支持语音批准。
+- 「做完再做」在当前回合结束后开始，不等待该回合启动的后台任务。
 - 停止经核实后 3 秒内自行开始的回合会被取消：被结束的后台任务的完成通知会开启这样的回合。
 - 任务状态由主机进程跟踪，自该会话的「语音助手」页在本次运行中首次打开起；此前结束的任务不进入语音记录。
 - 尚未发送过消息的新会话可以打开语音助手；`dsh` 复用空白会话时，该会话的语音记录随之保留，可用「清空记录」删除。
