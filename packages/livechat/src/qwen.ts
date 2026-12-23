@@ -43,7 +43,7 @@ export function qwenSetup(settings: LiveSettings, tasks: boolean) {
         input: { format: { type: 'pcm', sample_rate: 16000 } },
         output: { format: { type: 'pcm', sample_rate: 24000 }, voice: settings.qwenVoice },
       },
-      turn_detection: { type: 'server_vad' }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
+      turn_detection: { type: 'semantic_vad' }, input_audio_transcription: { model: 'qwen3-asr-flash-realtime' },
       ...(tasks ? { tools: tools() } : {}),
     },
   }

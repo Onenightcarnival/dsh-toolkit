@@ -164,7 +164,7 @@ Settings → Voice assistant. A saved change applies to the next call.
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
-Qwen-Omni streams mono PCM audio through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input, 24 kHz output and server-side voice activity detection. [Model Studio WebSocket guide](https://help.aliyun.com/en/model-studio/omni-realtime-websocket-access)
+Qwen-Omni streams mono PCM audio through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input and 24 kHz output. The service detects turns by meaning (`semantic_vad`): backchannels and background sounds do not interrupt a reply. [Model Studio WebSocket guide](https://help.aliyun.com/en/model-studio/omni-realtime-websocket-access)
 
 Qwen-Audio-Live streams mono PCM audio and all events through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input and 24 kHz output. The service sends audio without a break; the browser leaves out the silence between utterances. The voice model `qwen-audio-4.0-realtime-preview` listens while it speaks and delegates requests to the cloud delegation model, which calls `send_task`, `stop_task` or `task_status`. Speech is billed by the second of the session and the delegation model by its tokens. It is voice only, without screen sharing. [Qwen-Audio-Live guide](https://docs.qwencloud.com/developer-guides/speech/qwen-audio-live)
 

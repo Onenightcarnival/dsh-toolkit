@@ -226,7 +226,7 @@ test('Bailian WebSocket uses the workspace host, PCM audio and the configured wo
   assert.equal(session.audio.output.voice, 'longanlingxin')
   assert.deepEqual(session.audio.input.format, { type: 'pcm', sample_rate: 16000 })
   assert.deepEqual(session.audio.output.format, { type: 'pcm', sample_rate: 24000 })
-  assert.deepEqual(session.turn_detection, { type: 'server_vad' })
+  assert.deepEqual(session.turn_detection, { type: 'semantic_vad' })
   assert.match(session.instructions, /Speak slowly$/)
   assert.equal(session.tools, undefined)
   const tasked = qwenSetup(settings, true).session

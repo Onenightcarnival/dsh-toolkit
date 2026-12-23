@@ -164,7 +164,7 @@
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
-Qwen-Omni 通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz，服务端检测语音起止。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
+Qwen-Omni 通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz。服务端按语义检测轮次（`semantic_vad`），附和声和背景音不打断回复。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
 
 Qwen-Audio-Live 的音频与事件通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz。服务端持续发送音频，浏览器略去两段话之间的静音。语音模型 `qwen-audio-4.0-realtime-preview` 边听边说，把请求委派给云端委派模型，由它调用 `send_task`、`stop_task` 或 `task_status`。语音按会话秒数计费，委派模型按 token 计费。仅支持语音，不支持屏幕共享。[Qwen-Audio-Live 接入说明](https://help.aliyun.com/zh/model-studio/qwen-audio-live)
 
