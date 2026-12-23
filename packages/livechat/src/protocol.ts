@@ -11,13 +11,18 @@ export const LIVE_QWEN_KEY_API = '/api/dsh-livechat/qwen/key'
 export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
 /** `POST` a WebRTC offer for an OpenAI Realtime call. */
 export const LIVE_GPT_SDP_API = '/api/dsh-livechat/gpt/sdp'
+/** `POST` a WebRTC offer, and the memory of the session, for an OpenAI GPT-Live call. */
+export const LIVE_GPT_LIVE_SDP_API = '/api/dsh-livechat/gpt-live/sdp'
 /** `PUT` a replacement API key into the host's configured OpenAI credential reference. */
 export const LIVE_GPT_KEY_API = '/api/dsh-livechat/gpt/key'
 export const LIVE_DOUBAO_KEY_API = '/api/dsh-livechat/doubao/key'
 export const LIVE_SCREEN_SOCKET_API = '/api/dsh-livechat/screen/socket'
 export const LIVE_DOUBAO_SOCKET_API = '/api/dsh-livechat/doubao/socket'
 export const DOUBAO_MODEL = 'Doubao-Seed-Realtime-1.0'
-export type VoiceProvider = 'gemini' | 'qwen' | 'gpt' | 'doubao'
+export const GPT_LIVE_MODEL = 'gpt-live-1.2'
+/** Backend models the settings page offers for GPT-Live delegation; the first is the default. */
+export const GPT_LIVE_BACKENDS = ['gpt-6-luna', 'gpt-6-sol', 'gpt-6.3-astra'] as const
+export type VoiceProvider = 'gemini' | 'qwen' | 'gpt' | 'gptlive' | 'doubao'
 export type InteractionMode = 'turn' | 'duplex'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
@@ -99,6 +104,10 @@ export interface LiveSettings {
   readonly gptModel: string
   /** OpenAI Realtime voice name. */
   readonly gptVoice: string
+  /** OpenAI model that takes the work GPT-Live delegates and calls the task functions. */
+  readonly gptLiveBackend: string
+  /** GPT-Live voice name. */
+  readonly gptLiveVoice: string
   /** Gemini Live model code, without the `models/` prefix. */
   readonly model: string
   /** Prebuilt voice name. */
@@ -115,12 +124,41 @@ export const DEFAULT_SETTINGS: LiveSettings = {
   doubaoVoice: 'zh_female_vv_jupiter_bigtts',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
+  gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin',
   restoreMemory: true,
 }
 
-/** The Doubao preference persists when another provider is selected. */
+/** Doubao offers both modes and keeps its preference when another provider is selected; every other provider has one. */
 export function interactionMode(settings: LiveSettings): InteractionMode {
-  return settings.provider === 'doubao' ? settings.doubaoMode : 'turn'
+  if (settings.provider === 'doubao') return settings.doubaoMode
+  return settings.provider === 'gptlive' ? 'duplex' : 'turn'
+}
+
+/** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */
+export interface MemoryTurn {
+  readonly role: 'user' | 'model' | 'note'
+  readonly text: string
+}
+
+/** Most turns the memory of a call request holds, and most characters of all of them. */
+const MAX_MEMORY_TURNS = 100
+const MAX_MEMORY_TEXT = 12_000
+/** Largest call request: the SDP offer and the memory. */
+export const MAX_MEMORY_BODY_BYTES = 256 * 1024
+
+/**
+ * The memory of a call request.
+ * @param value - `memory` of the request body.
+ * @returns its turns; empty when it is absent, malformed or over the limits: a call opens without memory rather than not at all.
+ */
+export function memoryInput(value: unknown): MemoryTurn[] {
+  if (!Array.isArray(value) || value.length > MAX_MEMORY_TURNS) return []
+  const turns = value.map((turn: unknown): MemoryTurn | undefined => {
+    const { role, text } = (typeof turn === 'object' && turn !== null ? turn : {}) as Record<string, unknown>
+    return (role === 'user' || role === 'model' || role === 'note') && typeof text === 'string' && text !== '' ? { role, text } : undefined
+  })
+  const valid = turns.filter(turn => turn !== undefined)
+  return valid.length === turns.length && valid.reduce((total, turn) => total + turn.text.length, 0) <= MAX_MEMORY_TEXT ? valid : []
 }
 
 export interface GptAnswer {

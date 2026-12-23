@@ -1,7 +1,7 @@
 {
   "name": "@onenightcarnival/dsh-livechat",
   "version": "0.10.4",
-  "description": "Voice assistant for DeepSeek Harness (dsh): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar of any session that hands spoken tasks to the session's agent.",
+  "description": "Voice assistant for DeepSeek Harness (dsh): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime, OpenAI GPT Realtime or OpenAI GPT-Live in the right sidebar of any session that hands spoken tasks to the session's agent.",
   "author": "onenightcarnival",
   "license": "MIT",
   "repository": {

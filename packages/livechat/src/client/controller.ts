@@ -78,6 +78,8 @@ export interface SessionLike {
   note?(note: SessionNote, mode: InteractionMode): boolean
   /** Hand the model earlier conversation turns as its memory; false when it cannot take them now. */
   seed?(turns: readonly MemoryTurn[]): boolean
+  /** The memory opens the session: it is handed over before the call starts instead of once it is live. */
+  readonly seedsAtStart?: boolean
   /** The memory's workspace notes come as `note` turns of their own instead of inside the user's turns. */
   readonly separateNotes?: boolean
 }
@@ -87,6 +89,8 @@ export type SessionEvents = Pick<LiveSessionDeps, 'onState' | 'onAudio' | 'onInt
   onSpeaking(speaking: boolean): void
   onMicrophoneError(reason: string): void
   onUserUtterance(text: string): void
+  /** A side ended its utterance, for a service that reports no turns. */
+  onUtteranceEnd(role: TranscriptEntry['role']): void
 }
 
 export interface LiveDeps {
@@ -198,6 +202,8 @@ export class LiveController implements Observable<LiveCallState> {
   private mode: InteractionMode = 'turn'
   /** The call starts with the session's earlier record. */
   private restore = false
+  /** Entries of the record the call starts with. */
+  private restored = 0
   /** The call reached the model at least once. */
   private connected = false
   /** Notes waiting for the model, oldest first. */
@@ -305,7 +311,9 @@ export class LiveController implements Observable<LiveCallState> {
     // The record is the model's memory: it is read before the call opens.
     await this.load(sessionId)
     if (run !== this.run) return
-    if (status.settings.provider !== 'gpt' && !await this.startPcmAudio(run)) return
+    // OpenAI calls carry audio over WebRTC media tracks.
+    const { provider } = status.settings
+    if (provider !== 'gpt' && provider !== 'gptlive' && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
       onSpeaking: (speaking) => {
@@ -347,8 +355,10 @@ export class LiveController implements Observable<LiveCallState> {
         this.closeEntries(sessionId, false)
         this.flushNotes()
       },
+      onUtteranceEnd: (role) => { if (run === this.run) this.closeEntries(sessionId, false, role) },
       onFunctionCall: (call) => { if (run === this.run) this.onFunctionCall(run, sessionId, call) },
-    }, status.settings.provider)
+    }, provider)
+    this.restored = this.session.seedsAtStart === true ? this.seed(sessionId) : 0
     this.session.setMuted?.(this.state.muted)
     this.session.start()
   }
@@ -556,12 +566,18 @@ export class LiveController implements Observable<LiveCallState> {
     }
   }
 
-  /** The call reached the model for the first time: hand over its memory and mark the call in the record. */
+  /** Hand the model the latest part of the record as its memory; the number of entries it took. */
+  private seed(sessionId: string): number {
+    if (!this.restore) return 0
+    const entries = (this.state.transcripts[sessionId] ?? []).filter(entry => !isSpeech(entry) || entry.open !== true)
+    const { turns, count } = memoryTurns(entries, { separateNotes: this.session?.separateNotes === true })
+    return turns.length > 0 && this.session?.seed?.(turns) === true ? count : 0
+  }
+
+  /** The call reached the model for the first time: its memory is in place and the record marks the call. */
   private open(sessionId: string): void {
     this.connected = true
-    const entries = (this.state.transcripts[sessionId] ?? []).filter(entry => !isSpeech(entry) || entry.open !== true)
-    const { turns, count } = this.restore ? memoryTurns(entries, { separateNotes: this.session?.separateNotes === true }) : { turns: [], count: 0 }
-    const restored = turns.length > 0 && this.session?.seed?.(turns) === true ? count : 0
+    const restored = this.session?.seedsAtStart === true ? this.restored : this.seed(sessionId)
     this.record(sessionId, { kind: 'call', event: 'start', time: this.deps.now(), ...(restored > 0 ? { restored } : {}) })
   }
 
@@ -735,13 +751,14 @@ export class LiveController implements Observable<LiveCallState> {
     this.setEntries(sessionId, entries)
   }
 
-  /** Close both sides' open entries and store them; `interrupted` marks the model's. */
-  private closeEntries(sessionId: string, interrupted: boolean): void {
+  /** Close the open entries of both sides, or of `role`, and store them; `interrupted` marks the model's. */
+  private closeEntries(sessionId: string, interrupted: boolean, role?: TranscriptEntry['role']): void {
     const entries = this.state.transcripts[sessionId] ?? []
-    if (!entries.some(entry => isSpeech(entry) && entry.open === true)) return
+    const closes = (entry: LiveEntry): entry is SpeechEntry => isSpeech(entry) && entry.open === true && (role === undefined || entry.role === role)
+    if (!entries.some(closes)) return
     const closed: TranscriptEntry[] = []
     const next = entries.map((entry): LiveEntry => {
-      if (!isSpeech(entry) || entry.open !== true) return entry
+      if (!closes(entry)) return entry
       const done = stored(interrupted && entry.role === 'model' ? { ...entry, interrupted: true } : entry)
       closed.push(done)
       return done

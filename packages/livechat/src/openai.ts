@@ -1,6 +1,6 @@
-/** OpenAI Realtime on the host: the session a call opens with and the SDP exchange that opens it. */
-import { liveInstructions, realtimeTools } from './instructions.ts'
-import type { LiveSettings } from './protocol.ts'
+/** OpenAI on the host: the session a Realtime or a GPT-Live call opens with and the SDP exchange that opens it. */
+import { DISPATCHER_INSTRUCTIONS, liveInstructions, realtimeTools } from './instructions.ts'
+import { GPT_LIVE_MODEL, type LiveSettings, type MemoryTurn } from './protocol.ts'
 
 export class OpenAIError extends Error {
   constructor(message: string, readonly status?: number) { super(message) }
@@ -37,6 +37,59 @@ export function realtimeSession(settings: LiveSettings, tasks: boolean): Record<
   }
 }
 
+/** Side of a GPT-Live history message, by turn. */
+const INPUT_ROLES = { user: 'user', model: 'assistant', note: 'developer' } as const
+
+/**
+ * The session a GPT-Live call opens with. The voice model delegates; the backend model takes the delegated requests
+ * and calls the task functions, which the browser answers.
+ * @param settings - backend model, voice and extra instructions of the voice model.
+ * @param tasks - whether the session's agent takes tasks; declares the task functions.
+ * @param memory - earlier conversation turns, oldest first.
+ * @returns the `session` field of the call request.
+ */
+export function gptLiveSession(settings: LiveSettings, tasks: boolean, memory: readonly MemoryTurn[] = []): Record<string, unknown> {
+  return {
+    model: GPT_LIVE_MODEL,
+    instructions: liveInstructions(settings, tasks ? 'delegated' : undefined),
+    audio: { output: { voice: settings.gptLiveVoice } },
+    input: memory.map(({ role, text }) => ({
+      type: 'message', role: INPUT_ROLES[role], content: [{ type: role === 'model' ? 'output_text' : 'input_text', text }],
+    })),
+    delegation: {
+      type: 'responses',
+      responses: {
+        model: settings.gptLiveBackend,
+        ...(tasks ? { instructions: DISPATCHER_INSTRUCTIONS, tools: realtimeTools(), tool_choice: 'auto', parallel_tool_calls: false } : {}),
+      },
+    },
+  }
+}
+
+/** Post a call request; the text of an accepted one. */
+async function post(fetchImpl: typeof fetch, url: string, key: string, body: FormData | string): Promise<{ status: number; text: string }> {
+  let response: Response
+  let text: string
+  try {
+    response = await fetchImpl(url, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${key}`, ...(typeof body === 'string' ? { 'content-type': 'application/json' } : {}) },
+      body, signal: AbortSignal.timeout(20_000), redirect: 'error',
+    })
+    text = await response.text()
+  } catch {
+    throw new OpenAIError(`could not reach ${new URL(url).host}`)
+  }
+  if (!response.ok) throw new OpenAIError(refusal(response.status, text, key), response.status)
+  return { status: response.status, text }
+}
+
+/** An SDP answer with the line ends WebRTC expects. */
+function answerOf(sdp: unknown, status: number): string {
+  if (typeof sdp !== 'string' || !sdp.startsWith('v=0')) throw new OpenAIError('invalid SDP answer from OpenAI', status)
+  return sdp.trim().replace(/\r?\n/g, '\r\n') + '\r\n'
+}
+
 /**
  * Open a Realtime call for the browser's SDP offer.
  * @param baseURL - OpenAI API root, without a trailing slash.
@@ -48,17 +101,20 @@ export async function realtimeAnswer(fetchImpl: typeof fetch, baseURL: string, k
   const form = new FormData()
   form.set('sdp', offer)
   form.set('session', JSON.stringify(session))
-  let response: Response
-  let sdp: string
-  try {
-    response = await fetchImpl(`${baseURL}/v1/realtime/calls`, {
-      method: 'POST', headers: { authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(20_000), redirect: 'error',
-    })
-    sdp = await response.text()
-  } catch {
-    throw new OpenAIError(`could not reach ${new URL(baseURL).host}`)
-  }
-  if (!response.ok) throw new OpenAIError(refusal(response.status, sdp, key), response.status)
-  if (!sdp.startsWith('v=0')) throw new OpenAIError('invalid SDP answer from OpenAI', response.status)
-  return sdp.trim().replace(/\r?\n/g, '\r\n') + '\r\n'
+  const { status, text } = await post(fetchImpl, `${baseURL}/v1/realtime/calls`, key, form)
+  return answerOf(text, status)
+}
+
+/**
+ * Open a GPT-Live call for the browser's SDP offer. The request starts the session.
+ * @param baseURL - OpenAI API root, without a trailing slash.
+ * @param session - the session to open, from {@link gptLiveSession}.
+ * @returns the SDP answer.
+ * @throws OpenAIError with the HTTP status of a refusal, or without one when the service was not reached.
+ */
+export async function gptLiveAnswer(fetchImpl: typeof fetch, baseURL: string, key: string, session: Record<string, unknown>, offer: string): Promise<string> {
+  const { status, text } = await post(fetchImpl, `${baseURL}/v1/live/sessions`, key, JSON.stringify({ session, transport: { type: 'webrtc', sdp: offer } }))
+  let sdp: unknown
+  try { sdp = (JSON.parse(text) as { transport?: { sdp?: unknown } } | null)?.transport?.sdp } catch { /* Reported as an invalid answer. */ }
+  return answerOf(sdp, status)
 }

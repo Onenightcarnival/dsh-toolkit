@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createToken, GeminiError, setupMessage, socketURL } from '../src/gemini.ts'
-import { DEFAULT_SETTINGS as DEFAULTS, interactionMode } from '../src/protocol.ts'
+import { DEFAULT_SETTINGS as DEFAULTS, interactionMode, memoryInput } from '../src/protocol.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from '../src/settings.ts'
 import { parseEntry, TranscriptError, TranscriptStore } from '../src/transcripts.ts'
 
@@ -274,4 +274,57 @@ test('the OpenAI Realtime SDP exchange posts the offer with the session and maps
     assert.equal(error.message, 'could not reach api.example.test')
     return true
   })
+})
+
+test('a GPT-Live session delegates to the backend model, which holds the functions, and opens with the memory', async () => {
+  const { gptLiveSession } = await import('../src/openai.ts')
+  const settings = normalizeSettings({ provider: 'gptlive', gptLiveVoice: 'bailin', instructions: '说中文。' }, DEFAULTS)
+  assert.equal(settings.gptLiveBackend, 'gpt-6-luna')
+  assert.equal(interactionMode(settings), 'duplex')
+  assert.throws(() => normalizeSettings({ gptLiveBackend: '' }, DEFAULTS), SettingsError)
+  interface Live { model: string; instructions: string; audio: unknown; input: unknown; delegation: { type: string; responses: { model: string; instructions?: string; tools?: Array<{ name: string }> } } }
+  const live = gptLiveSession(settings, true, [{ role: 'note', text: 'record' }, { role: 'user', text: '你好' }, { role: 'model', text: '在。' }]) as unknown as Live
+  assert.equal(live.model, 'gpt-live-1.2')
+  assert.deepEqual(live.audio, { output: { voice: 'bailin' } })
+  assert.deepEqual(live.input, [
+    { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'record' }] },
+    { type: 'message', role: 'user', content: [{ type: 'input_text', text: '你好' }] },
+    { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '在。' }] },
+  ])
+  // The voice model has no functions: its instruction names none, the backend's names all.
+  assert.doesNotMatch(live.instructions, /send_task|stop_task|task_status/)
+  assert.ok(live.instructions.endsWith('\n\n说中文。'))
+  assert.equal(live.delegation.type, 'responses')
+  assert.equal(live.delegation.responses.model, 'gpt-6-luna')
+  assert.deepEqual(live.delegation.responses.tools?.map(tool => tool.name), ['send_task', 'stop_task', 'task_status'])
+  for (const { name } of live.delegation.responses.tools ?? []) assert.match(live.delegation.responses.instructions ?? '', new RegExp(name))
+  const plain = gptLiveSession(settings, false) as unknown as Live
+  assert.deepEqual(plain.delegation, { type: 'responses', responses: { model: 'gpt-6-luna' } })
+  assert.match(plain.instructions, /You have no tools here/)
+})
+
+test('the GPT-Live exchange posts the session with the offer and reads the answer', async () => {
+  const { gptLiveAnswer, OpenAIError } = await import('../src/openai.ts')
+  const exchange: typeof fetch = async (input, init) => {
+    assert.equal(input, 'https://api.example.test/v1/live/sessions')
+    assert.equal(new Headers(init?.headers).get('content-type'), 'application/json')
+    assert.deepEqual(JSON.parse(init?.body as string), { session: { model: 'gpt-live-1.2' }, transport: { type: 'webrtc', sdp: 'v=0 offer' } })
+    return Response.json({ session: { id: 'live_1' }, transport: { type: 'webrtc', sdp: 'v=0\no=answer\n' } }, { status: 201 })
+  }
+  assert.equal(await gptLiveAnswer(exchange, 'https://api.example.test', 'test-secret', { model: 'gpt-live-1.2' }, 'v=0 offer'), 'v=0\r\no=answer\r\n')
+  await assert.rejects(gptLiveAnswer(async () => new Response('<html>', { status: 200 }), 'https://api.example.test', 'k', {}, 'v=0'), /invalid SDP answer/)
+  await assert.rejects(gptLiveAnswer(async () => Response.json({ error: { code: 'model_not_found', message: 'no access' } }, { status: 403 }), 'https://api.example.test', 'k', {}, 'v=0'), (error: unknown) => {
+    assert.ok(error instanceof OpenAIError)
+    assert.equal(error.message, 'OpenAI HTTP 403 · model_not_found · no access')
+    return true
+  })
+})
+
+test('the memory of a call request is taken whole or not at all', () => {
+  const turns = [{ role: 'user', text: '你好' }, { role: 'note', text: 'n' }]
+  assert.deepEqual(memoryInput(turns), turns)
+  assert.deepEqual(memoryInput([{ role: 'user', text: '你好', extra: 1 }]), [{ role: 'user', text: '你好' }])
+  for (const bad of [undefined, 'x', [{ role: 'system', text: 'x' }], [{ role: 'user', text: '' }], [null], [{ role: 'user', text: 'x'.repeat(20_000) }], Array.from({ length: 200 }, () => turns[0])]) {
+    assert.deepEqual(memoryInput(bad), [])
+  }
 })

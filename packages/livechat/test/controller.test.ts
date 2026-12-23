@@ -15,6 +15,7 @@ const STATUS: LiveStatus = {
     gemini: { configured: true, credentials: ['GOOGLE_API_KEY'] }, qwen: { configured: false, credentials: ['DASHSCOPE_API_KEY'] },
     doubao: { configured: false, credentials: ['VOLCENGINE_SPEECH_API_KEY'] },
     gpt: { configured: false, credentials: ['OPENAI_API_KEY'] },
+    gptlive: { configured: false, credentials: ['OPENAI_API_KEY'] },
   },
   tasks: true,
   settings: DEFAULT_SETTINGS,
@@ -639,6 +640,46 @@ test('a service that takes workspace notes apart is seeded with them as turns of
   events?.onState('live')
   assert.deepEqual(seeded, ['note', 'user', 'note'])
   assert.deepEqual(h.controller.getSnapshot().transcripts.s1?.at(-1), { kind: 'call', event: 'start', time: 1000, restored: 2 })
+})
+
+test('a session that opens with its memory gets it before the call starts, and the call takes updates while either side speaks', async () => {
+  const order: string[] = []
+  let events: Events | undefined
+  const h = harness({
+    status: async () => ({ ...STATUS, settings: { ...DEFAULT_SETTINGS, provider: 'gptlive' } }),
+    transcript: async () => [{ role: 'user', text: '之前的话', time: 1 }],
+    createCapture: () => assert.fail('the call carries the microphone itself'),
+    createSession: (next) => {
+      events = next
+      return {
+        separateNotes: true, seedsAtStart: true, start: () => { order.push('start') }, stop: () => undefined,
+        seed: (turns) => {
+          order.push(`seed:${String(turns.length)}`)
+          return true
+        },
+        note: (note) => {
+          order.push(`note:${note.text}`)
+          return true
+        },
+      }
+    },
+  })
+  await h.controller.start('s1')
+  assert.deepEqual(order, ['seed:2', 'start'])
+  events?.onState('live')
+  assert.deepEqual(order, ['seed:2', 'start'])
+  assert.deepEqual(h.controller.getSnapshot().transcripts.s1?.at(-1), { kind: 'call', event: 'start', time: 1000, restored: 1 })
+
+  // Overlapping speech: the user's utterance ends while the model's goes on.
+  events?.onTranscript('model', '第一处')
+  events?.onTranscript('user', '嗯')
+  events?.onUtteranceEnd('user')
+  events?.onTranscript('model', '是超时提示')
+  events?.onTranscript('user', '对了')
+  assert.deepEqual(h.controller.getSnapshot().transcripts.s1?.filter(isSpeech).slice(1).map(({ text, open }) => [text, open === true]), [['第一处是超时提示', true], ['嗯', false], ['对了', true]])
+  await h.push(RUNNING, [])
+  await h.push(RUNNING, [event(1, 'progress', '读取')])
+  assert.equal(order.at(-1), 'note:Progress: 读取')
 })
 
 test('memory is not handed over when the setting is off or the record is empty', async () => {

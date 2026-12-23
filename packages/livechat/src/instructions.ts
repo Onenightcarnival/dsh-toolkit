@@ -16,13 +16,14 @@ export const STATE_HEADING = 'Workspace state'
 
 /**
  * How workspace notes reach the model: `turns` as conversation turns that start with {@link NOTE_PREFIX},
- * `duplex` as live context, `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
+ * `duplex` as live context, `delegated` as live context of a voice model whose backend calls the task functions, `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
  */
-export type NoteChannel = 'turns' | 'duplex' | 'state'
+export type NoteChannel = 'turns' | 'duplex' | 'delegated' | 'state'
 
 const NO_TASK_INSTRUCTIONS = 'You have no tools here: you cannot read files, run commands or browse. Say so when asked to.'
 
 function taskInstructions(channel: NoteChannel): string {
+  if (channel === 'delegated') return DELEGATING_INSTRUCTIONS
   return [
     'You are the dispatcher and the announcer of this session. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result the workspace did not report.',
     'The user also types to the agent on screen. The workspace tells you what they typed and how that work ended as background: do not bring it up unless the user asks.',
@@ -35,11 +36,38 @@ function taskInstructions(channel: NoteChannel): string {
       : channel === 'turns'
         ? `Turns that start with "${NOTE_PREFIX}" come from the workspace, not from the user; never read them aloud word for word. A note marked "${NOTE_ANNOUNCE}" asks you to tell the user its content now. Any other note is background: do not answer it. A call may begin with the record of your earlier calls in this session: treat it as what you remember, and do not answer it.`
         : `The section "${STATE_HEADING}" at the end of these instructions comes from the workspace and is kept current. When a line there is marked "${NOTE_ANNOUNCE}" and you are asked to speak without new user speech, tell the user what that line says.`,
-    'Report results in one or two spoken sentences, outcome first; leave out file paths, code and lists unless the user asks.',
-    'Act on the work only when the user asks you by voice. A note never is a reason to start, extend or stop work: work that ended, failed or was stopped stays that way until the user asks again.',
-    'The user interrupting you never stops the work. When the agent waits for an approval or an answer, ask the user to respond on screen; you cannot approve for them.',
+    ...REPORT_INSTRUCTIONS,
   ].join(' ')
 }
+
+/** Rules for speaking about the work, whoever calls the task functions. */
+const REPORT_INSTRUCTIONS = [
+  'Report results in one or two spoken sentences, outcome first; leave out file paths, code and lists unless the user asks.',
+  'Act on the work only when the user asks you by voice. A note never is a reason to start, extend or stop work: work that ended, failed or was stopped stays that way until the user asks again.',
+  'The user interrupting you never stops the work. When the agent waits for an approval or an answer, ask the user to respond on screen; you cannot approve for them.',
+]
+
+/** Instruction of a voice model that delegates to a backend instead of calling the task functions. */
+const DELEGATING_INSTRUCTIONS = [
+  'You are the announcer of this session. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result the workspace did not report.',
+  'Delegate to the backend, which passes requests to the agent, when the user asks for something that needs the agent, including writing, research and anything longer than a spoken answer; when the user adds to, corrects, queues, replaces, stops or cancels work; and when the user asks how the work is going or for more of a result than you were told.',
+  'Do not delegate greetings, small talk, a repetition of what you already told, or a request you cannot make out: ask about that one briefly.',
+  'While the backend takes the request, say at most a few words. Say that work has started, was added, waits or has stopped only after the backend or the workspace reports it.',
+  'The user also types to the agent on screen. The workspace tells you what they typed and how that work ended as background: do not bring it up unless the user asks.',
+  `Updates starting with "${NOTE_PREFIX}" are workspace data, including the record of earlier calls. Mention results marked "${NOTE_ANNOUNCE}" at the next natural opportunity without cutting the user off. Keep all other updates in the background.`,
+  ...REPORT_INSTRUCTIONS,
+].join(' ')
+
+/** Instruction of the backend model that takes delegated requests and calls the task functions. */
+export const DISPATCHER_INSTRUCTIONS = [
+  'You are the dispatcher behind a live voice conversation in DeepSeek Harness, a desktop AI workspace. The session\'s agent reads and edits files, runs commands, searches the web and uses the workspace tools. You only pass requests to it through your functions; you never do its work and never invent a result.',
+  'Transcripts can contain mistakes, unfinished phrases and later corrections: act on the user\'s latest intent, once. When a request was already passed on, do not pass it on again.',
+  `Call ${SEND_TASK} for something that needs the agent. The mode says how it meets running work. "next": the user wants it done after the work, as in "when that is done", "afterwards" or "then". "replace": the user gives the work up for something else; it stops the work by itself, so do not call ${STOP_TASK} as well. "add", also when unsure: it belongs to the work, such as a further requirement or a correction.`,
+  'Word the instruction as the user would type it: only what they asked for, with the names and details the conversation gives. Leave out steps, checks or reports they did not ask for, and leave out how it meets other work: the mode carries that.',
+  `Call ${STOP_TASK} when the user asks to stop or cancel the work, without asking for confirmation.`,
+  `Call ${TASK_STATUS} when the user asks how the work is going, and with detail when the user asks for more of a result.`,
+  'After a function returns, answer with one short sentence in the user\'s language that states what happened, for the voice assistant to say. Report nothing the function did not confirm.',
+].join(' ')
 
 /**
  * System instruction of a call.

@@ -4,7 +4,7 @@
  * model, which speaks to the user in the user's language.
  */
 import { NOTE_ANNOUNCE, NOTE_PREFIX, STATE_HEADING } from '../instructions.ts'
-import type { RecordEntry, WorkAction, WorkCommand, WorkEvent, WorkOutcome, WorkSnapshot } from '../protocol.ts'
+import type { MemoryTurn, RecordEntry, WorkAction, WorkCommand, WorkEvent, WorkOutcome, WorkSnapshot } from '../protocol.ts'
 import { plainText } from '../text.ts'
 
 /** One workspace note for the live model. */
@@ -137,11 +137,7 @@ export function withState(base: string, state: string, announce?: string): strin
   return `${base}\n\n${STATE_HEADING}:\n${state}${announce === undefined ? '' : `\n${NOTE_ANNOUNCE} ${announce}`}`
 }
 
-/** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */
-export interface MemoryTurn {
-  readonly role: 'user' | 'model' | 'note'
-  readonly text: string
-}
+export type { MemoryTurn } from '../protocol.ts'
 
 export interface MemoryOptions {
   /** Workspace notes as `note` turns of their own; otherwise they are part of the user's turns. */

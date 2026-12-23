@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh.md)
 
-Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime or OpenAI GPT Realtime in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
+Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime, OpenAI GPT Realtime or OpenAI GPT-Live in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
 
 ## Doubao calls and screen sharing
 
@@ -101,7 +101,7 @@ The record is kept per session and shown on the "Voice assistant" page in the st
 
 When a call connects, the latest part of the session's record (at most 60 entries and 8000 characters) is handed to the voice model in its original order; the model does not reply to it. Utterances keep their side; commands and task changes are given as workspace notes. A reconnection during a call uses the provider's resumption handle and hands nothing over again. Memory is kept per session.
 
-Memory applies with Doubao, Gemini, Qwen and OpenAI and can be turned off in Settings. In an OpenAI call, commands and task changes are given as system messages, apart from what the user said.
+Memory applies with Doubao, Gemini, Qwen and OpenAI and can be turned off in Settings. In a GPT Realtime call, commands and task changes are given as system messages, in a GPT-Live call as developer messages, apart from what the user said.
 
 ## States
 
@@ -134,18 +134,21 @@ Settings → Voice assistant. A saved change applies to the next call.
 
 | Item | Content |
 |---|---|
-| Voice provider | Google Gemini Live (default), Doubao SeedRealtime, Alibaba Cloud Model Studio or OpenAI GPT Realtime |
-| Interaction mode | Doubao defaults to Native full duplex and also offers Turn-based. Gemini, Qwen and OpenAI use Turn-based only. Switching providers preserves the Doubao preference |
+| Voice provider | Google Gemini Live (default), Doubao SeedRealtime, Alibaba Cloud Model Studio, OpenAI GPT Realtime or OpenAI GPT-Live |
+| Interaction mode | Doubao defaults to Native full duplex and also offers Turn-based. GPT-Live uses Native full duplex only. Gemini, Qwen and GPT Realtime use Turn-based only. Switching providers preserves the Doubao preference |
 | Service key | Credential availability for the selected provider. Enter the Volcengine Speech, Qwen or OpenAI API key here and select Save to write it to the host credential store. Leave the field blank to keep the current key. Set the Gemini key on the Google provider in `dsh` |
 | Model Studio workspace and region | For Qwen, enter the workspace ID and select its region (Beijing or Singapore). Use an API key for that workspace. The host also reads the configured credential reference from the environment |
-| Model | Gemini model code (default `gemini-4-live`), the fixed Doubao model `Doubao-Seed-Realtime-1.0`, the fixed Qwen model `qwen3.8-omni-flash-realtime`, or the OpenAI model (default `gpt-realtime-2.1`) |
-| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini, `zh_female_vv_jupiter_bigtts` for Doubao, `longanlingxin` for Qwen and `marin` for OpenAI |
+| Model | Gemini model code (default `gemini-4-live`), the fixed Doubao model `Doubao-Seed-Realtime-1.0`, the fixed Qwen model `qwen3.8-omni-flash-realtime`, the OpenAI Realtime model (default `gpt-realtime-2.1`), or the fixed GPT-Live model `gpt-live-1.2` |
+| Cloud delegation model | For GPT-Live, the OpenAI model that takes the delegated requests and calls the task functions: `gpt-6-luna` (default), `gpt-6-sol` or `gpt-6.3-astra` |
+| Voice | Voice name saved per provider. Defaults are `Kore` for Gemini, `zh_female_vv_jupiter_bigtts` for Doubao, `longanlingxin` for Qwen and `marin` for GPT Realtime and GPT-Live. Mandarin voices of GPT-Live are `bailin` and `tanyang` |
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
 Qwen streams mono PCM audio through the local WebSocket relay to Bailian over TLS/TCP (WSS), with 16 kHz input, 24 kHz output and server-side voice activity detection. [Model Studio WebSocket guide](https://help.aliyun.com/en/model-studio/omni-realtime-websocket-access)
 
 OpenAI GPT Realtime uses a bidirectional WebRTC audio track and server-side voice activity detection; the voice model calls `send_task`, `stop_task` and `task_status` itself.
+
+OpenAI GPT-Live uses WebRTC and [Responses delegation](https://developers.openai.com/api/docs/guides/live-delegation). The voice model listens and speaks at the same time and has no functions: it delegates a request, the cloud delegation model reads the conversation and calls `send_task`, `stop_task` or `task_status`, the browser returns the result, and the voice model tells the outcome. The voice model is billed by the minute and the delegation model by its tokens.
 
 Settings are stored in `$DSH_HOME/livechat/settings.json`.
 
@@ -167,7 +170,9 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | `openaiApiKeyEnv` | `OPENAI_API_KEY` | Credential reference of the OpenAI key |
 | `openaiBaseURL` | `https://api.openai.com` | OpenAI API root |
 | `gptModel` | `gpt-realtime-2.1` | Initial OpenAI Realtime model |
-| `gptVoice` | `marin` | Initial OpenAI voice |
+| `gptVoice` | `marin` | Initial OpenAI Realtime voice |
+| `gptLiveBackend` | `gpt-6-luna` | Initial cloud delegation model of GPT-Live |
+| `gptLiveVoice` | `marin` | Initial GPT-Live voice |
 | `apiKeyEnv` | `GOOGLE_API_KEY`, then `GEMINI_API_KEY` | Gemini credential reference |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini API root |
 | `dataDir` | `$DSH_HOME/livechat` | Directory of the settings and the voice records |
@@ -197,13 +202,14 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `WS /api/dsh-livechat/qwen/socket` | Same-origin WebSocket upgrade | Bidirectional Bailian audio and session events |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | `{ ok }` after writing the credential `openaiApiKeyEnv` names |
 | `POST /api/dsh-livechat/gpt/sdp` | `{ sdp }` (offer) | `{ ok, sdp }` (answer; the session configuration goes to OpenAI with the request) |
+| `POST /api/dsh-livechat/gpt-live/sdp` | `{ sdp, memory? }` (offer; `memory` is a list of `{ role, text }` with `role` `user`, `model` or `note`, at most 100 turns and 12000 characters) | `{ ok, sdp }` (answer; the session configuration and the memory go to OpenAI with the request) |
 | `POST /api/dsh-livechat/token` | — | `{ ok, url, setup, expiresAt }`: the WebSocket URL carrying a short-lived token and the first message |
 | `GET` / `DELETE /api/dsh-livechat/transcript?session=<id>` | — | `{ ok, entries }` |
 | `POST /api/dsh-livechat/transcript` | `{ session, entries }`, at most 200 entries | `{ ok, entries: [] }` |
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `add`, `next`, `replace` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, instructions, restoreMemory }`.
+- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, instructions, restoreMemory }`.
 - A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. The `action` of an `action` entry is `start`, `add`, `next`, `replace` or `stop`. `request` is the request id of the entry's conversation message; for `add` and `notice` it is the message that began the task.
 - `work` is `{ phase, origin, instruction, progress, result?, jobs, next?, seq }` with `next` the waiting instructions, `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `queued`, `replacing`, `none`, `stopping` or `stuck`.
 - The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`; that of a queued or a reassigning message starts with `dsh-livechat:next:` or `dsh-livechat:replace:`, which decides the mark in the conversation.
@@ -213,7 +219,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 
 - The text of a requirement that joins a running turn reaches the agent headed by `[voice assistant] `; the conversation shows that head as the "Added by the voice assistant" mark.
 - The voice provider at times stops processing a connection without closing it. When the server shows no reaction within 6 seconds after the user stops speaking, the call continues the same session on a new connection and sends that speech again (at most 15 seconds); two such recoveries are at least 30 seconds apart. Applies to Gemini.
-- In native full duplex, Doubao receives task updates and results even while either side speaks. It decides when to respond. You can ask about a result even if it remains unspoken.
+- In native full duplex, Doubao and GPT-Live receive task updates and results even while either side speaks. The model decides when to respond. You can ask about a result even if it remains unspoken.
 - In turn-based mode, updates wait for the exchange and playback to finish. Results play when both sides are quiet. Both modes support interruption and independent screen sharing controls.
 - Approvals and answers are given on screen, not by voice.
 - A queued task starts when the current turn ends; it does not wait for background jobs that turn started.
@@ -222,7 +228,8 @@ Local routes; they accept only same-origin requests with a browser session on a 
 - A new session without messages can open the voice assistant; when `dsh` reuses an empty session its voice record stays, and "Clear record" removes it.
 - Qwen loads earlier entries in chronological order with role labels. The current workspace state updates independently and the earlier record stays available throughout the call.
 - An OpenAI call first uses every candidate address the service offers; when it is not connected within 6 seconds it connects again over the TCP candidates only, and later calls of this browser start that way.
-- One OpenAI call lasts at most 60 minutes; when it expires or its connection drops the call ends. Another call opens a new model session and takes the earlier record as described under "Memory".
+- GPT-Live reports no turns: a pause of 1.5 seconds ends an utterance in the record, and a reply that is cut off is not marked. A delegation model the key has no access to ends the call with the reason.
+- One GPT Realtime call lasts at most 60 minutes; when it expires or its connection drops the call ends. Another call opens a new model session and takes the earlier record as described under "Memory".
 - When the transcript of the user's speech arrives after Doubao or OpenAI starts to speak, the model's text waits for it in the record, at most 3 seconds.
 - Gemini's short-lived token is valid for 30 minutes; when a connection expires or drops, the same call is restored with its resumption handle, with at most 3 retries. A disconnected Qwen call ends. Start another call to open a new model session.
 - Echo cancellation is the browser's; on loudspeakers the model may take its own voice for an interruption.

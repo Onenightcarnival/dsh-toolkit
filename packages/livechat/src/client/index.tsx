@@ -12,7 +12,7 @@ import { PcmPlayer } from '../../../voice/src/client/player.ts'
 import { ADDED_MARK, REQUEST_PREFIX } from '../protocol.ts'
 import { plainText } from '../text.ts'
 import { liveApi } from './api.ts'
-import { LiveController, type Observable, type SessionEvents } from './controller.ts'
+import { LiveController, type Observable } from './controller.ts'
 import { LiveButton } from './LiveButton.tsx'
 import { LivePanel } from './LivePanel.tsx'
 import { LivePill } from './LivePill.tsx'
@@ -21,7 +21,9 @@ import { DoubaoSession } from './doubao-session.ts'
 import { WindowsScreen } from './windows-screen.ts'
 import { DisplayCapture } from './screen.ts'
 import { QwenSession } from './qwen-session.ts'
+import { GptLiveSession } from './gpt-live-session.ts'
 import { RealtimeSession } from './realtime-session.ts'
+import type { WebRtcDeps } from './webrtc-call.ts'
 import { LiveSettingsPage } from './LiveSettingsPage.tsx'
 import { en, NS, zh } from './locales.ts'
 import { ADDED_ATTRIBUTE, AddedTag, addedText, REQUEST_ATTRIBUTE, SourceTag } from './SourceTag.tsx'
@@ -45,7 +47,7 @@ const SETTINGS_SLOT = 'settings.section'
 export const SETTINGS_ID = 'dsh-livechat-settings'
 /** Time a conversation message stays highlighted after the voice record pointed at it. */
 const FLASH_MS = 1600
-/** Local storage key set once an OpenAI Realtime call connected over TCP candidates only. */
+/** Local storage key set once an OpenAI call connected over TCP candidates only. */
 const GPT_TCP_KEY = 'dsh-livechat:gpt-tcp'
 
 /** Run a callback after a delay; the returned function cancels it. */
@@ -54,18 +56,15 @@ function later(ms: number, run: () => void): () => void {
   return () => { clearTimeout(timer) }
 }
 
-/** An OpenAI Realtime call. */
-function realtimeSession(events: SessionEvents): RealtimeSession {
-  return new RealtimeSession(events, {
-    answer: liveApi.gptAnswer,
-    tcpOnly: () => {
-      try { return localStorage.getItem(GPT_TCP_KEY) === '1' } catch { return false }
-    },
-    rememberTcp: () => {
-      try { localStorage.setItem(GPT_TCP_KEY, '1') } catch { /* The next call tries UDP again. */ }
-    },
-    later,
-  })
+/** Connection of an OpenAI call. */
+const WEBRTC: Omit<WebRtcDeps, 'answer'> = {
+  tcpOnly: () => {
+    try { return localStorage.getItem(GPT_TCP_KEY) === '1' } catch { return false }
+  },
+  rememberTcp: () => {
+    try { localStorage.setItem(GPT_TCP_KEY, '1') } catch { /* The next call tries UDP again. */ }
+  },
+  later,
 }
 
 /** Services required before the controls register. */
@@ -179,7 +178,8 @@ export function apply(ctx: ClientContext): void {
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
     createSession: (events, provider) => {
-      if (provider === 'gpt') return realtimeSession(events)
+      if (provider === 'gpt') return new RealtimeSession(events, { ...WEBRTC, answer: liveApi.gptAnswer })
+      if (provider === 'gptlive') return new GptLiveSession(events, { ...WEBRTC, answer: liveApi.gptLiveAnswer })
       if (provider === 'doubao') return new DoubaoSession(events)
       if (provider === 'qwen') return new QwenSession(events)
       return new LiveSession({

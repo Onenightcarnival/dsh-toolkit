@@ -51,6 +51,7 @@ function harness() {
     onFunctionCall: (call) => { calls.push(call) },
     onInterrupted: () => { log.push('interrupt') },
     onUserUtterance: (text) => { log.push(text) },
+    onUtteranceEnd: () => undefined,
     onTranscript: (_role, text) => { log.push(text) },
   }
   const session = new DoubaoSession(events, () => socket as unknown as WebSocket)

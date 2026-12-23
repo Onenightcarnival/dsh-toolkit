@@ -15,10 +15,10 @@ import { join } from 'node:path'
 import { DOUBAO_URL, doubaoSetup } from './doubao.ts'
 import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
-import { OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
+import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
-  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, openingRequest,
+  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest,
   type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
@@ -59,6 +59,10 @@ export interface Config {
   gptModel?: string
   /** Initial OpenAI Realtime voice. Default `marin`. */
   gptVoice?: string
+  /** Initial backend model of GPT-Live delegation. Default `gpt-6-luna`. */
+  gptLiveBackend?: string
+  /** Initial GPT-Live voice. Default `marin`. */
+  gptLiveVoice?: string
   /** Gemini API root. Default `https://generativelanguage.googleapis.com`. */
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
@@ -155,6 +159,8 @@ function initialSettings(config: Config | undefined): LiveSettings {
       qwenVoice: config?.qwenVoice,
       gptModel: config?.gptModel,
       gptVoice: config?.gptVoice,
+      gptLiveBackend: config?.gptLiveBackend,
+      gptLiveVoice: config?.gptLiveVoice,
       model: config?.model,
       voice: config?.voice,
       instructions: config?.instructions,
@@ -281,6 +287,7 @@ function applyImpl(ctx: Context, config?: Config): void {
       qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
       doubao: { configured: doubao !== undefined, credentials: doubaoCredentials },
       gpt: { configured: gpt !== undefined, credentials: gptCredentials },
+      gptlive: { configured: gpt !== undefined, credentials: gptCredentials },
     }
     return { ok: true, ...providers[settings.provider], providers, tasks: tasksAvailable(), settings }
   })
@@ -364,16 +371,27 @@ function applyImpl(ctx: Context, config?: Config): void {
   socketRoute(LIVE_DOUBAO_SOCKET_API, 'doubao', doubaoCredential)
   socketRoute(LIVE_SCREEN_SOCKET_API, 'doubao', doubaoCredential)
 
-  route(LIVE_GPT_SDP_API, 'gpt sdp', async (req): Promise<GptAnswer> => {
-    guard(req, 'POST')
-    const settings = store.get()
-    if (settings.provider !== 'gpt') throw new RouteError(409, 'invalid', 'OpenAI Realtime is not selected')
-    const offer = (await readJsonBody(req))?.sdp
-    if (typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
-    const key = await resolveKey(gptCredentials)
-    if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${gptCredentials.join(' / ')} is not set`)
-    return { ok: true, sdp: await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer) }
-  })
+  /** A route that exchanges the browser's SDP offer for the answer of an OpenAI call. */
+  const sdpRoute = (
+    path: string, provider: 'gpt' | 'gptlive', label: string,
+    answer: (settings: LiveSettings, key: string, offer: string, body: Record<string, unknown>) => Promise<string>,
+  ): void => {
+    route(path, `${provider} sdp`, async (req): Promise<GptAnswer> => {
+      guard(req, 'POST')
+      const settings = store.get()
+      if (settings.provider !== provider) throw new RouteError(409, 'invalid', `${label} is not selected`)
+      const body = await readJsonBody(req, MAX_MEMORY_BODY_BYTES)
+      const offer = body?.sdp
+      if (body === null || typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
+      const key = await resolveKey(gptCredentials)
+      if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${gptCredentials.join(' / ')} is not set`)
+      return { ok: true, sdp: await answer(settings, key, offer, body) }
+    })
+  }
+  sdpRoute(LIVE_GPT_SDP_API, 'gpt', 'OpenAI Realtime', async (settings, key, offer) =>
+    await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer))
+  sdpRoute(LIVE_GPT_LIVE_SDP_API, 'gptlive', 'OpenAI GPT-Live', async (settings, key, offer, body) =>
+    await gptLiveAnswer(fetch, openaiBaseURL, key, gptLiveSession(settings, tasksAvailable(), memoryInput(body.memory)), offer))
 
   route(LIVE_WORK_API, 'work', async (req): Promise<LiveWorkResponse> => {
     guard(req, 'GET', 'POST')

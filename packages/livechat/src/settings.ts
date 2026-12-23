@@ -40,7 +40,7 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
   const provider = raw.provider ?? defaults.provider
-  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
+  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'gptlive' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
   const doubaoMode = raw.doubaoMode ?? defaults.doubaoMode
   if (doubaoMode !== 'duplex' && doubaoMode !== 'turn') throw new SettingsError('doubaoMode', 'unknown Doubao interaction mode')
   const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
@@ -58,6 +58,8 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     gptModel: token('gptModel', raw.gptModel ?? defaults.gptModel),
     gptVoice: token('gptVoice', raw.gptVoice ?? defaults.gptVoice),
+    gptLiveBackend: token('gptLiveBackend', raw.gptLiveBackend ?? defaults.gptLiveBackend),
+    gptLiveVoice: token('gptLiveVoice', raw.gptLiveVoice ?? defaults.gptLiveVoice),
     model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
     voice: token('voice', raw.voice ?? defaults.voice),
     instructions: instructions.trim(),

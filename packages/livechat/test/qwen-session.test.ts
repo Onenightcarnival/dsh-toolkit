@@ -22,6 +22,7 @@ test('Qwen streams duplex PCM only after setup and preserves barge-in, calls and
     onFunctionCall: (call) => { log.push(`call:${call.name}:${JSON.stringify(call.args)}`) },
     onInterrupted: () => { log.push('interrupt') },
     onUserUtterance: (text) => { log.push(text) },
+    onUtteranceEnd: () => undefined,
     onTranscript: (_role, text) => { log.push(text) },
   }
   const session = new QwenSession(events, () => socket as unknown as WebSocket)

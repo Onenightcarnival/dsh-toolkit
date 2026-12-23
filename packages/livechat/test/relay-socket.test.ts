@@ -45,7 +45,7 @@ test('desktop sessions connect through the injected host with the default WebSoc
     const events: SessionEvents = {
       onState: notify,
       onAudio: () => {}, onInterrupted: () => {}, onTranscript: () => {}, onTurnComplete: () => {},
-      onFunctionCall: () => {}, onSpeaking: () => {}, onMicrophoneError: () => {}, onUserUtterance: () => {},
+      onFunctionCall: () => {}, onSpeaking: () => {}, onMicrophoneError: () => {}, onUserUtterance: () => {}, onUtteranceEnd: () => {},
     }
     const session = new Session(events)
     try {
