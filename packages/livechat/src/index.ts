@@ -18,12 +18,12 @@ import { duplexAnswer, duplexSession } from './gemini-duplex.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_LIVE_SOCKET_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, takesScreen,
   type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type SdpAnswer, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
-import { qwenSetup, qwenSocketURL } from './qwen.ts'
+import { qwenLiveSetup, qwenSetup, qwenSocketURL } from './qwen.ts'
 import { relayError, relayRealtime } from './realtime-relay.ts'
 import { nativeScreen } from './native-screen.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from './settings.ts'
@@ -52,6 +52,10 @@ export interface Config {
   qwenWorkspace?: string
   qwenRegion?: LiveSettings['qwenRegion']
   qwenVoice?: string
+  /** Initial backend model of Qwen-Audio-Live delegation. Default `qwen3.8-flash`. */
+  qwenLiveBackend?: string
+  /** Initial Qwen-Audio-Live voice. Default `zhixia`. */
+  qwenLiveVoice?: string
   /** OpenAI credential reference. Default `OPENAI_API_KEY`. */
   openaiApiKeyEnv?: string
   /** OpenAI API root. Default `https://api.openai.com`. */
@@ -140,6 +144,16 @@ interface SessionController {
   resolveAgent(sessionId: string): Promise<{ agent?: SessionAgent; error?: { message?: string } }>
 }
 
+/** The JSON object of a text; empty when it is none. */
+function parseObject(text: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(text)
+    return typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
 function toRouteError(error: unknown): RouteError {
   if (error instanceof RouteError) return error
   if (error instanceof SettingsError || error instanceof TranscriptError) return new RouteError(400, 'invalid', error.message)
@@ -160,6 +174,8 @@ function initialSettings(config: Config | undefined): LiveSettings {
       doubaoMode: config?.doubaoMode,
       doubaoVoice: config?.doubaoVoice,
       qwenVoice: config?.qwenVoice,
+      qwenLiveBackend: config?.qwenLiveBackend,
+      qwenLiveVoice: config?.qwenLiveVoice,
       gptModel: config?.gptModel,
       gptVoice: config?.gptVoice,
       gptLiveBackend: config?.gptLiveBackend,
@@ -290,6 +306,7 @@ function applyImpl(ctx: Context, config?: Config): void {
       gemini: { configured: gemini !== undefined, credentials },
       geminiduplex: { configured: gemini !== undefined, credentials },
       qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
+      qwenlive: { configured: qwen !== undefined, credentials: qwenCredentials },
       doubao: { configured: doubao !== undefined, credentials: doubaoCredentials },
       gpt: { configured: gpt !== undefined, credentials: gptCredentials },
       gptlive: { configured: gpt !== undefined, credentials: gptCredentials },
@@ -362,19 +379,35 @@ function applyImpl(ctx: Context, config?: Config): void {
       }
     }, `dsh-livechat: ${label} WebSocket`)
   }
+  /** Resolve the key of a relayed call; `open` connects the browser that still waits for it. */
+  const withKey = (browser: WebSocket, provider: string, credential: string, open: (key: string) => void): void => {
+    void resolveKey([credential]).then((key) => {
+      if (browser.readyState !== WebSocket.OPEN) return
+      if (key) open(key)
+      else relayError(browser, 'credential ' + credential + ' is not set')
+    }).catch(() => { relayError(browser, 'Could not open the ' + provider + ' WebSocket') })
+  }
   const relayRoute = (path: string, provider: 'doubao' | 'qwen', credential: string): void => {
     socketRoute(path, provider, (browser, settings) => {
       if (settings.provider !== provider) { relayError(browser, provider + ' is not selected'); return }
-      void resolveKey([credential]).then((key) => {
-        if (browser.readyState !== WebSocket.OPEN) return
-        if (!key) { relayError(browser, 'credential ' + credential + ' is not set'); return }
+      withKey(browser, provider, credential, (key) => {
         if (provider === 'doubao') relayRealtime(browser, DOUBAO_URL, key, doubaoSetup(settings, tasksAvailable()))
         else relayRealtime(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
-      }).catch(() => { relayError(browser, 'Could not open the ' + provider + ' WebSocket') })
+      })
     })
   }
   relayRoute(LIVE_QWEN_SOCKET_API, 'qwen', qwenCredential)
   relayRoute(LIVE_DOUBAO_SOCKET_API, 'doubao', doubaoCredential)
+  socketRoute(LIVE_QWEN_LIVE_SOCKET_API, 'qwenlive', (browser, settings) => {
+    if (settings.provider !== 'qwenlive') { relayError(browser, 'Qwen-Audio-Live is not selected'); return }
+    browser.once('message', (data: Buffer) => {
+      const request = parseObject(data.toString())
+      if (request.type !== 'call') { relayError(browser, 'invalid call request'); return }
+      withKey(browser, 'qwenlive', qwenCredential, (key) => {
+        relayRealtime(browser, qwenSocketURL(settings), key, qwenLiveSetup(settings, tasksAvailable(), memoryInput(request.memory)))
+      })
+    })
+  })
   socketRoute(LIVE_SCREEN_SOCKET_API, 'screen', (browser, settings) => {
     if (takesScreen(settings.provider)) nativeScreen(browser)
     else browser.close(1000, 'unavailable')

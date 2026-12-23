@@ -1,7 +1,7 @@
 /** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, interactionMode, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
+import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_LIVE_BACKENDS, QWEN_LIVE_MODEL, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, interactionMode, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -11,8 +11,17 @@ export interface LiveSettingsPageProps {
 }
 
 const VOICE_FIELDS = {
-  gemini: 'voice', geminiduplex: 'geminiDuplexVoice', qwen: 'qwenVoice', gpt: 'gptVoice', gptlive: 'gptLiveVoice', doubao: 'doubaoVoice',
+  gemini: 'voice', geminiduplex: 'geminiDuplexVoice', qwen: 'qwenVoice', qwenlive: 'qwenLiveVoice', gpt: 'gptVoice', gptlive: 'gptLiveVoice', doubao: 'doubaoVoice',
 } as const satisfies Record<VoiceProvider, keyof LiveSettings>
+
+/** Backend model of the services that delegate in the cloud. */
+const BACKENDS = {
+  gptlive: { field: 'gptLiveBackend', models: GPT_LIVE_BACKENDS },
+  qwenlive: { field: 'qwenLiveBackend', models: QWEN_LIVE_BACKENDS },
+} as const
+
+/** Services whose interaction mode has a hint of its own. */
+const OWN_MODE_HINT = ['gptlive', 'geminiduplex', 'qwenlive'] as const
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -81,13 +90,15 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
     setNote(undefined)
   }
 
-  const qwen = draft.provider === 'qwen'
+  const qwen = draft.provider === 'qwen' || draft.provider === 'qwenlive'
   const mode = interactionMode(draft)
   const { provider } = draft
   const key = status.providers[provider]
   const modelField = provider === 'gpt' ? 'gptModel' : 'model'
-  const fixedModel = { gemini: undefined, geminiduplex: GEMINI_DUPLEX_MODEL, gpt: undefined, gptlive: GPT_LIVE_MODEL, qwen: QWEN_MODEL, doubao: DOUBAO_MODEL }[provider]
+  const fixedModel = { gemini: undefined, geminiduplex: GEMINI_DUPLEX_MODEL, gpt: undefined, gptlive: GPT_LIVE_MODEL, qwen: QWEN_MODEL, qwenlive: QWEN_LIVE_MODEL, doubao: DOUBAO_MODEL }[provider]
   const model = fixedModel ?? draft[modelField]
+  const cloud = provider === 'gptlive' || provider === 'qwenlive' ? { provider, ...BACKENDS[provider] } : undefined
+  const ownHint = OWN_MODE_HINT.find(name => name === provider)
   const voiceField = VOICE_FIELDS[provider]
   const voice = draft[voiceField]
 
@@ -103,6 +114,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
             <option value="geminiduplex">Google Gemini Live Duplex</option>
             <option value="doubao">{t('settings.doubao')}</option>
             <option value="qwen">{t('settings.qwen')}</option>
+            <option value="qwenlive">{t('settings.qwenlive')}</option>
             <option value="gpt">OpenAI GPT Realtime</option>
             <option value="gptlive">OpenAI GPT-Live</option>
           </select>
@@ -114,7 +126,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
             {(provider === 'doubao' || mode === 'duplex') && <option value="duplex">{t('settings.mode.duplex')}</option>}
             {(provider === 'doubao' || mode === 'turn') && <option value="turn">{t('settings.mode.turn')}</option>}
           </select>
-          <span id={`${modeId}-hint`} className="dsh-livechat-settings-hint">{t(provider === 'gptlive' || provider === 'geminiduplex' ? `settings.${provider}.mode.hint` : `settings.mode.${mode}.hint`)}</span>
+          <span id={`${modeId}-hint`} className="dsh-livechat-settings-hint">{t(ownHint === undefined ? `settings.mode.${mode}.hint` : `settings.${ownHint}.mode.hint`)}</span>
         </div>
         {qwen && <>
           <div className="dsh-livechat-settings-row">
@@ -150,13 +162,13 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <label htmlFor={modelId}>{t('settings.model')}</label>
           <input id={modelId} value={model} readOnly={fixedModel !== undefined} spellCheck={false} onChange={(event) => { edit({ [modelField]: event.target.value.trim() }) }} />
         </div>
-        {provider === 'gptlive' && <div className="dsh-livechat-settings-row">
-          <label htmlFor={backendId}>{t('settings.gptlive.backend')}</label>
-          <select id={backendId} value={draft.gptLiveBackend} aria-describedby={`${backendId}-hint`}
-            onChange={(event) => { edit({ gptLiveBackend: event.target.value }) }}>
-            {[...new Set<string>([...GPT_LIVE_BACKENDS, status.settings.gptLiveBackend])].map(name => <option key={name} value={name}>{name}</option>)}
+        {cloud !== undefined && <div className="dsh-livechat-settings-row">
+          <label htmlFor={backendId}>{t('settings.backend')}</label>
+          <select id={backendId} value={draft[cloud.field]} aria-describedby={`${backendId}-hint`}
+            onChange={(event) => { edit({ [cloud.field]: event.target.value }) }}>
+            {[...new Set<string>([...cloud.models, status.settings[cloud.field]])].map(name => <option key={name} value={name}>{name}</option>)}
           </select>
-          <span id={`${backendId}-hint`} className="dsh-livechat-settings-hint">{t('settings.gptlive.backend.hint')}</span>
+          <span id={`${backendId}-hint`} className="dsh-livechat-settings-hint">{t(`settings.${cloud.provider}.backend.hint`)}</span>
         </div>}
         <div className="dsh-livechat-settings-row">
           <label htmlFor={voiceId}>{t('settings.voice')}</label>

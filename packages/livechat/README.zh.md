@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的语音助手插件：在右侧栏与豆包 SeedRealtime、Gemini Live、Gemini Live Duplex、Qwen-Omni-Realtime、OpenAI GPT Realtime 或 OpenAI GPT-Live 进行全双工语音通话，并把通话中说出的任务交给当前会话的智能体。入口：会话输入框右侧的「语音助手」按钮；选项在「设置 → 语音助手」。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的语音助手插件：在右侧栏与豆包 SeedRealtime、Gemini Live、Gemini Live Duplex、Qwen-Omni-Realtime、Qwen-Audio-Live、OpenAI GPT Realtime 或 OpenAI GPT-Live 进行全双工语音通话，并把通话中说出的任务交给当前会话的智能体。入口：会话输入框右侧的「语音助手」按钮；选项在「设置 → 语音助手」。
 
 ## 豆包通话
 
@@ -154,17 +154,19 @@
 
 | 项目 | 内容 |
 |---|---|
-| 语音服务 | Google Gemini Live（默认）、Google Gemini Live Duplex、豆包 SeedRealtime、阿里云百炼、OpenAI GPT Realtime 或 OpenAI GPT-Live |
-| 交互模式 | 豆包默认「原生全双工」，可切换为「回合制」。GPT-Live 和 Gemini Live Duplex 固定为「原生全双工」。Gemini Live、千问和 GPT Realtime 固定为「回合制」。切换服务保留豆包的选择 |
-| 服务密钥 | 所选语音服务的凭证配置状态。在此输入 Google Gemini、豆包语音、百炼或 OpenAI 的 API Key 并点击「保存」即可写入宿主凭证，留空沿用当前密钥。Gemini 密钥写入 `apiKeyEnv` 的首个引用；两个 Gemini 服务共用密钥，两个 OpenAI 服务同样共用 |
-| 百炼业务空间与地域 | 使用千问时填写业务空间 ID，选择对应地域（北京或新加坡）。使用该业务空间的 API Key。宿主也支持按凭证引用从环境变量读取密钥 |
-| 模型 | Gemini 模型代号默认 `gemini-live-1`，已保存的 `gemini-4-live` 由它取代，Gemini Live Duplex 使用 `gemini-live-duplex-1`，豆包使用 `Doubao-Seed-Realtime-1.0`，百炼使用 `qwen3.8-omni-flash-realtime`，OpenAI Realtime 模型默认 `gpt-realtime-2.1`，GPT-Live 使用 `gpt-live-1.2` |
-| 云端委派模型 | GPT-Live 使用。接收委派请求并调用任务函数的 OpenAI 模型：`gpt-6-luna`（默认）、`gpt-6-sol` 或 `gpt-6.3-astra` |
-| 音色 | 按服务保存，Gemini Live 默认 `Kore`，Gemini Live Duplex 默认 `Fola`，豆包默认 `zh_female_vv_jupiter_bigtts`，百炼默认 `longanlingxin`，GPT Realtime 和 GPT-Live 默认 `marin`。GPT-Live 的普通话音色为 `bailin`、`tanyang` |
+| 语音服务 | Google Gemini Live（默认）、Google Gemini Live Duplex、豆包 SeedRealtime、阿里云百炼 Qwen-Omni-Realtime、阿里云百炼 Qwen-Audio-Live、OpenAI GPT Realtime 或 OpenAI GPT-Live |
+| 交互模式 | 豆包默认「原生全双工」，可切换为「回合制」。GPT-Live、Gemini Live Duplex 和 Qwen-Audio-Live 固定为「原生全双工」。Gemini Live、Qwen-Omni 和 GPT Realtime 固定为「回合制」。切换服务保留豆包的选择 |
+| 服务密钥 | 所选语音服务的凭证配置状态。在此输入 Google Gemini、豆包语音、百炼或 OpenAI 的 API Key 并点击「保存」即可写入宿主凭证，留空沿用当前密钥。Gemini 密钥写入 `apiKeyEnv` 的首个引用；两个 Gemini 服务共用密钥，两个百炼服务、两个 OpenAI 服务同样共用 |
+| 百炼业务空间与地域 | 两个百炼服务共用。填写业务空间 ID，选择对应地域（北京或新加坡）。使用该业务空间的 API Key。宿主也支持按凭证引用从环境变量读取密钥 |
+| 模型 | Gemini 模型代号默认 `gemini-live-1`，已保存的 `gemini-4-live` 由它取代，Gemini Live Duplex 使用 `gemini-live-duplex-1`，豆包使用 `Doubao-Seed-Realtime-1.0`，Qwen-Omni 使用 `qwen3.8-omni-flash-realtime`，Qwen-Audio-Live 使用 `qwen-audio-3.1-live`，OpenAI Realtime 模型默认 `gpt-realtime-2.1`，GPT-Live 使用 `gpt-live-1.2` |
+| 云端委派模型 | 接收委派请求并调用任务函数的模型。GPT-Live 可选 `gpt-6-luna`（默认）、`gpt-6-sol` 或 `gpt-6.3-astra`，Qwen-Audio-Live 可选 `qwen3.8-flash`（默认）或 `qwen4-max` |
+| 音色 | 按服务保存，Gemini Live 默认 `Kore`，Gemini Live Duplex 默认 `Fola`，豆包默认 `zh_female_vv_jupiter_bigtts`，Qwen-Omni 默认 `longanlingxin`，Qwen-Audio-Live 默认 `zhixia`，GPT Realtime 和 GPT-Live 默认 `marin`。GPT-Live 的普通话音色为 `bailin`、`tanyang` |
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
-千问通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz，服务端检测语音起止。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
+Qwen-Omni 通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz，服务端检测语音起止。[百炼 WebSocket 接入说明](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access)
+
+Qwen-Audio-Live 的音频与事件通过本机 WebSocket 中继，以 WSS（TLS/TCP）连接百炼。音频采用单声道 PCM，输入 16 kHz，输出 24 kHz。服务端持续发送音频，浏览器略去两段话之间的静音。语音模型 `qwen-audio-4.0-realtime-preview` 边听边说，把请求委派给云端委派模型，由它调用 `send_task`、`stop_task` 或 `task_status`。语音按会话秒数计费，委派模型按 token 计费。仅支持语音，不支持屏幕共享。[Qwen-Audio-Live 接入说明](https://help.aliyun.com/zh/model-studio/qwen-audio-live)
 
 OpenAI GPT Realtime 使用 WebRTC 双向音频轨道，服务端检测语音起止；语音模型直接调用 `send_task`、`stop_task`、`task_status`。
 
@@ -181,14 +183,16 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `enabled` | `true` | 总开关 |
-| `provider` | `gemini` | 初始语音服务，取 `gemini`、`doubao`、`qwen` 或 `gpt` |
+| `provider` | `gemini` | 初始语音服务，取 `gemini`、`geminiduplex`、`doubao`、`qwen`、`qwenlive`、`gpt` 或 `gptlive` |
 | `doubaoApiKeyEnv` | `VOLCENGINE_SPEECH_API_KEY` | 豆包语音密钥的凭证引用 |
 | `doubaoMode` | `duplex` | 豆包初始交互模式，`duplex` 为原生全双工，`turn` 为回合制 |
 \n| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | 初始豆包音色 |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | 百炼密钥的凭证引用 |
-| `qwenWorkspace` | 空 | 初始百炼业务空间 ID，选择千问时必填 |
+| `qwenWorkspace` | 空 | 初始百炼业务空间 ID，选择任一百炼服务时必填 |
 | `qwenRegion` | `cn-beijing` | 初始百炼地域，取 `cn-beijing` 或 `ap-southeast-1` |
-| `qwenVoice` | `longanlingxin` | 初始千问音色 |
+| `qwenVoice` | `longanlingxin` | 初始 Qwen-Omni 音色 |
+| `qwenLiveBackend` | `qwen3.8-flash` | 初始 Qwen-Audio-Live 云端委派模型 |
+| `qwenLiveVoice` | `zhixia` | 初始 Qwen-Audio-Live 音色 |
 | `openaiApiKeyEnv` | `OPENAI_API_KEY` | OpenAI 密钥的凭证引用 |
 | `openaiBaseURL` | `https://api.openai.com` | OpenAI 接口根地址 |
 | `gptModel` | `gpt-realtime-2.1` | 初始 OpenAI Realtime 模型 |
@@ -224,6 +228,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `PUT /api/dsh-livechat/gemini/key` | `{ key }` | 写入 `apiKeyEnv` 的首个引用后返回 `{ ok }` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | 写入 `qwenApiKeyEnv` 指定的凭证后返回 `{ ok }` |
 | `WS /api/dsh-livechat/qwen/socket` | 同源 WebSocket 升级 | 百炼双向音频与会话事件 |
+| `WS /api/dsh-livechat/qwen-live/socket` | 同源 WebSocket 升级，首帧 `{ type: 'call', memory }` | Qwen-Audio-Live 双向音频与会话事件 |
 | `PUT /api/dsh-livechat/gpt/key` | `{ key }` | 写入 `openaiApiKeyEnv` 指定的凭证后返回 `{ ok }` |
 | `POST /api/dsh-livechat/gpt/sdp` | `{ sdp }`（Offer） | `{ ok, sdp }`（Answer；会话配置随请求交给 OpenAI） |
 | `POST /api/dsh-livechat/gpt-live/sdp` | `{ sdp, memory? }`（Offer；`memory` 为 `{ role, text }` 列表，`role` 为 `user`、`model` 或 `note`，至多 100 条、12000 字） | `{ ok, sdp }`（Answer；会话配置和记忆随请求交给 OpenAI） |
@@ -234,7 +239,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`：任务状态与 `seq` 之后的事件；没有新事件时至多等待 `wait` 毫秒（上限 25000） |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `add`、`next`、`replace` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, geminiDuplexVoice, instructions, restoreMemory }`。
+- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, geminiDuplexVoice, instructions, restoreMemory }`。
 - 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`action` 条目的 `action` 取 `start`、`add`、`next`、`replace` 或 `stop`。`request` 是对应对话消息的请求标识，`add` 与 `notice` 取开始该任务的消息。
 - `work` 为 `{ phase, origin, instruction, progress, result?, jobs, next?, seq }`，`next` 是等候的指令，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`queued`、`replacing`、`none`、`stopping`、`stuck`。
 - 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头；做完再做与取消重派的消息以 `dsh-livechat:next:`、`dsh-livechat:replace:` 开头，主区的标记据此显示。
@@ -252,15 +257,15 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 - 停止经核实后 3 秒内自行开始的回合会被取消：被结束的后台任务的完成通知会开启这样的回合。
 - 任务状态由主机进程跟踪，自该会话的「语音助手」页在本次运行中首次打开起；此前结束的任务不进入语音记录。
 - 尚未发送过消息的新会话可以打开语音助手；`dsh` 复用空白会话时，该会话的语音记录随之保留，可用「清空记录」删除。
-- 千问按时间顺序载入标明发言方的历史记录。工作区的当前任务状态单独更新，历史记录在本次通话中保留。
+- 两个百炼服务按时间顺序载入标明发言方的历史记录。Qwen-Omni 的工作区当前任务状态单独更新，历史记录在本次通话中保留。
 - OpenAI 的通话先使用服务端给出的全部候选地址；6 秒内未连通时改用其中的 TCP 候选重新连接，此后这个浏览器的通话直接使用 TCP 候选。
-- GPT-Live 和 Gemini Live Duplex 不提供轮次信息：停顿 1.5 秒后，记录中的一段话结束；被打断的回答不作标记。密钥无权使用所选委派模型时，通话结束并显示原因。
+- GPT-Live、Gemini Live Duplex 和 Qwen-Audio-Live 不提供轮次信息：停顿 1.5 秒后，记录中的一段话结束；被打断的回答不作标记。密钥无权使用所选委派模型时，通话结束并显示原因。
 - GPT Realtime 的单次通话至多 60 分钟；到期或连接中断后通话结束，再次拨打即建立新的模型会话，并按「记忆」带上之前的记录。
-- 豆包和 OpenAI 的用户语音转写晚于模型开口时，模型的话在记录中等待转写到达，至多 3 秒。
+- 豆包和 OpenAI 的用户语音转写晚于模型开口时，模型的话在记录中等待转写到达，至多 3 秒，Qwen-Audio-Live 至多 1 秒。
 - 服务端会不定期将 Gemini Live Duplex 的通话迁移到新连接，通话在同一会话中继续。
 - Gemini Live 短期令牌有效 30 分钟；连接到期或中断时以续连句柄恢复同一通话，至多重试 3 次。千问连接中断后通话结束，再次拨打即建立新的模型会话。
 - 回声消除由浏览器提供；外放时模型可能把自己的声音当作打断。
-- 豆包和千问的 WebSocket 中继使用桌面宿主提供的连接地址。浏览器版使用当前页面的同源地址。
+- 豆包和百炼的 WebSocket 中继使用桌面宿主提供的连接地址。浏览器版使用当前页面的同源地址。
 - 桌面应用内首次通话时，macOS 提示授予应用麦克风权限。
 
 ## 开发

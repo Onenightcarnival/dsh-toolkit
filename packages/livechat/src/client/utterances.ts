@@ -5,6 +5,8 @@ export type Side = 'user' | 'model'
 
 /** Pause of one side after which its next words are another utterance. */
 export const UTTERANCE_GAP_MS = 1500
+/** Text without a word, such as the full stop of an utterance that has already ended. */
+const WORDLESS = /^[\s\p{P}]*$/u
 
 export class Utterances {
   private readonly ends = new Map<Side, { at: number | undefined; cancel: () => void }>()
@@ -24,6 +26,7 @@ export class Utterances {
     last?.cancel()
     if (last?.at !== undefined && start !== undefined && start - last.at >= UTTERANCE_GAP_MS) this.end(side)
     const begins = !this.ends.has(side)
+    if (begins && WORDLESS.test(text)) return
     this.ends.set(side, { at: end, cancel: this.later(UTTERANCE_GAP_MS, () => { this.end(side) }) })
     const said = begins ? text.trimStart() : text
     if (side === 'model' && begins) this.events.onSpeaking(true)

@@ -9,6 +9,11 @@ export const LIVE_QWEN_SOCKET_API = '/api/dsh-livechat/qwen/socket'
 /** `PUT` a replacement API key into the host's configured Bailian credential reference. */
 export const LIVE_QWEN_KEY_API = '/api/dsh-livechat/qwen/key'
 export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
+/** Same-origin WebSocket relay for Qwen-Audio-Live calls; the first frame is a {@link LiveCallRequest}. */
+export const LIVE_QWEN_LIVE_SOCKET_API = '/api/dsh-livechat/qwen-live/socket'
+export const QWEN_LIVE_MODEL = 'qwen-audio-3.1-live'
+/** Backend models the settings page offers for Qwen-Audio-Live delegation; the first is the default. */
+export const QWEN_LIVE_BACKENDS = ['qwen3.8-flash', 'qwen4-max'] as const
 /** `POST` a WebRTC offer for an OpenAI Realtime call. */
 export const LIVE_GPT_SDP_API = '/api/dsh-livechat/gpt/sdp'
 /** `POST` a WebRTC offer, and the memory of the session, for an OpenAI GPT-Live call. */
@@ -27,7 +32,7 @@ export const GPT_LIVE_MODEL = 'gpt-live-1.2'
 /** Backend models the settings page offers for GPT-Live delegation; the first is the default. */
 export const GPT_LIVE_BACKENDS = ['gpt-6-luna', 'gpt-6-sol', 'gpt-6.3-astra'] as const
 export const GEMINI_DUPLEX_MODEL = 'gemini-live-duplex-1'
-export type VoiceProvider = 'gemini' | 'geminiduplex' | 'qwen' | 'gpt' | 'gptlive' | 'doubao'
+export type VoiceProvider = 'gemini' | 'geminiduplex' | 'qwen' | 'qwenlive' | 'gpt' | 'gptlive' | 'doubao'
 /** Voice providers that take the user's screen. */
 export type ScreenProvider = Extract<VoiceProvider, 'doubao' | 'gptlive' | 'geminiduplex'>
 export type InteractionMode = 'turn' | 'duplex'
@@ -107,6 +112,10 @@ export interface LiveSettings {
   readonly doubaoMode: InteractionMode
   readonly doubaoVoice: string
   readonly qwenVoice: string
+  /** Model Studio model that takes the work Qwen-Audio-Live delegates and calls the task functions. */
+  readonly qwenLiveBackend: string
+  /** Qwen-Audio-Live voice name. */
+  readonly qwenLiveVoice: string
   /** OpenAI Realtime model id. */
   readonly gptModel: string
   /** OpenAI Realtime voice name. */
@@ -132,6 +141,7 @@ export const DEFAULT_SETTINGS: LiveSettings = {
   doubaoMode: 'duplex',
   doubaoVoice: 'zh_female_vv_jupiter_bigtts',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
+  qwenLiveBackend: QWEN_LIVE_BACKENDS[0], qwenLiveVoice: 'zhixia',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
   gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin',
   restoreMemory: true,
@@ -140,7 +150,7 @@ export const DEFAULT_SETTINGS: LiveSettings = {
 /** Doubao offers both modes and keeps its preference when another provider is selected; every other provider has one. */
 export function interactionMode(settings: LiveSettings): InteractionMode {
   if (settings.provider === 'doubao') return settings.doubaoMode
-  return settings.provider === 'gptlive' || settings.provider === 'geminiduplex' ? 'duplex' : 'turn'
+  return settings.provider === 'gptlive' || settings.provider === 'geminiduplex' || settings.provider === 'qwenlive' ? 'duplex' : 'turn'
 }
 
 /** Whether calls of a provider carry audio over WebRTC media tracks instead of PCM frames. */
@@ -178,6 +188,12 @@ export function memoryInput(value: unknown): MemoryTurn[] {
   })
   const valid = turns.filter(turn => turn !== undefined)
   return valid.length === turns.length && valid.reduce((total, turn) => total + turn.text.length, 0) <= MAX_MEMORY_TEXT ? valid : []
+}
+
+/** First frame of a Qwen-Audio-Live call: the memory the session opens with. */
+export interface LiveCallRequest {
+  readonly type: 'call'
+  readonly memory: readonly MemoryTurn[]
 }
 
 /** The answer to a WebRTC offer. */

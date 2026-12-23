@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createToken, GeminiError, setupMessage, socketURL } from '../src/gemini.ts'
-import { DEFAULT_SETTINGS as DEFAULTS, interactionMode, memoryInput } from '../src/protocol.ts'
+import { DEFAULT_SETTINGS as DEFAULTS, interactionMode, memoryInput, overWebRtc, takesScreen } from '../src/protocol.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from '../src/settings.ts'
 import { parseEntry, TranscriptError, TranscriptStore } from '../src/transcripts.ts'
 
@@ -195,6 +195,27 @@ test('legacy Gemini settings and provider-specific voices survive switching to Q
   for (const patch of [{ provider: 'qwen' }, { provider: 'other' }, { qwenWorkspace: 'ws@other.example' }, { qwenRegion: 'other' }]) {
     assert.throws(() => normalizeSettings(patch, DEFAULTS), SettingsError)
   }
+})
+
+test('a Qwen-Audio-Live session listens while it speaks, delegates to the backend model and opens with the record', async () => {
+  const { qwenLiveSetup, qwenSocketURL } = await import('../src/qwen.ts')
+  assert.throws(() => normalizeSettings({ provider: 'qwenlive' }, DEFAULTS), SettingsError)
+  const settings = normalizeSettings({ provider: 'qwenlive', qwenWorkspace: 'ws-test', instructions: '说慢一点。' }, DEFAULTS)
+  assert.equal(interactionMode(settings), 'duplex')
+  assert.equal(overWebRtc(settings.provider), false)
+  assert.equal(takesScreen(settings.provider), false)
+  assert.equal(qwenSocketURL(settings), 'wss://ws-test.cn-beijing.maas.aliyuncs.com/api-ws/v1/live?model=qwen-audio-3.1-live')
+  const memory = [{ role: 'user', text: '我女儿叫小满' }] as const
+  const { session } = qwenLiveSetup(settings, true, memory)
+  assert.equal(session.voice, 'zhixia')
+  assert.deepEqual(session.turn_detection, { type: 'duplex' })
+  assert.match(session.instructions, /Delegate to the backend/)
+  assert.ok(session.instructions.endsWith(JSON.stringify(memory)))
+  assert.equal(session.delegation.responses.model, 'qwen3.8-flash')
+  assert.deepEqual(session.delegation.responses.tools?.map(tool => tool.name), ['send_task', 'stop_task', 'task_status'])
+  const plain = qwenLiveSetup(settings, false).session
+  assert.ok(plain.instructions.endsWith('说慢一点。'))
+  assert.deepEqual(plain.delegation.responses, { model: 'qwen3.8-flash' })
 })
 
 test('Bailian WebSocket uses the workspace host, PCM audio and the configured workspace tools', async () => {

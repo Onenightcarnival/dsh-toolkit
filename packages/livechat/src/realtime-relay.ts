@@ -1,6 +1,6 @@
 import { WebSocket, type RawData } from 'ws'
 import type { doubaoSetup } from './doubao.ts'
-import { qwenRefusal, type qwenSetup } from './qwen.ts'
+import { qwenRefusal, type qwenLiveSetup, type qwenSetup } from './qwen.ts'
 
 const BUFFER_LIMIT = 2 * 1024 * 1024
 
@@ -11,7 +11,7 @@ export function relayError(browser: WebSocket, message: string): void {
 }
 
 /** Bridge one browser to one realtime session. Closing either connection releases the other. */
-export function relayRealtime(browser: WebSocket, url: string, key: string, setup: ReturnType<typeof qwenSetup | typeof doubaoSetup>): void {
+export function relayRealtime(browser: WebSocket, url: string, key: string, setup: ReturnType<typeof qwenSetup | typeof qwenLiveSetup | typeof doubaoSetup>): void {
   const doubao = setup.type === 'session.create'
   const provider = doubao ? 'Volcengine' : 'Bailian'
   const upstream = new WebSocket(url, {

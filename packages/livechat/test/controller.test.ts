@@ -17,6 +17,7 @@ const STATUS: LiveStatus = {
     gpt: { configured: false, credentials: ['OPENAI_API_KEY'] },
     gptlive: { configured: false, credentials: ['OPENAI_API_KEY'] },
     geminiduplex: { configured: true, credentials: ['GOOGLE_API_KEY'] },
+    qwenlive: { configured: false, credentials: ['DASHSCOPE_API_KEY'] },
   },
   tasks: true,
   settings: DEFAULT_SETTINGS,

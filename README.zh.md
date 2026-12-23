@@ -18,7 +18,7 @@
 | [`@onenightcarnival/dsh-gateway`](packages/gateway/README.zh.md) | 本机 API 网关：以 OpenAI Chat Completions / Responses 与 Anthropic Messages 协议提供已配置模型，API key 与用量统计 | 侧栏「API 网关」 |
 | [`@onenightcarnival/dsh-html`](packages/html/README.zh.md) | HTML 预览：选取元素引用到输入框，就地修改文字、样式与 `:root` 变量并可撤销，导出独立 HTML、ZIP 与 PDF；原型、幻灯片与报告的 `html-*` 技能 | 右侧栏打开 `.html` 文件 |
 | [`@onenightcarnival/dsh-voice`](packages/voice/README.zh.md) | 语音模式：说话成为会话的下一条消息，回复逐句朗读，说话即可打断；语音识别与合成使用 OpenRouter | 会话输入框的语音按钮 |
-| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 语音助手：在任意会话的右侧栏与 豆包 SeedRealtime、Gemini Live、Gemini Live Duplex、Qwen-Omni-Realtime、OpenAI GPT Realtime 或 OpenAI GPT-Live 全双工语音通话，可随时打断，豆包、GPT-Live 和 Gemini Live Duplex 支持屏幕共享；通话中说出的任务交给该会话的智能体 | 会话输入框的「语音助手」按钮 |
+| [`@onenightcarnival/dsh-livechat`](packages/livechat/README.zh.md) | 语音助手：在任意会话的右侧栏与 豆包 SeedRealtime、Gemini Live、Gemini Live Duplex、Qwen-Omni-Realtime、Qwen-Audio-Live、OpenAI GPT Realtime 或 OpenAI GPT-Live 全双工语音通话，可随时打断，豆包、GPT-Live 和 Gemini Live Duplex 支持屏幕共享；通话中说出的任务交给该会话的智能体 | 会话输入框的「语音助手」按钮 |
 | [`@onenightcarnival/dsh-evolve`](packages/evolve/README.zh.md) | 演进：智能体创建并修改自己的技能与插件；每次改动进入版本库，经门禁检查后生效，可查看差异、批准、拒绝与回滚 | 会话输入框的「演进」按钮 |
 | [`@onenightcarnival/dsh-toolkit`](packages/toolkit/README.zh.md) | 十四个插件的集成包 | 各模块对应入口 |
 | [`dsh-browser-extension`](extensions/dsh-browser/README.zh.md) | Chrome / Firefox MV3 扩展，与浏览器桥配对 | 浏览器侧边栏 |

@@ -43,7 +43,7 @@ export const liveApi: LiveApi = {
   status: async () => await request<LiveStatus>(LIVE_STATUS_API),
   token: async () => await request<LiveToken>(LIVE_TOKEN_API, { method: 'POST' }),
   saveKey: async (provider, key) => {
-    const routes = { doubao: LIVE_DOUBAO_KEY_API, qwen: LIVE_QWEN_KEY_API, gpt: LIVE_GPT_KEY_API, gptlive: LIVE_GPT_KEY_API, gemini: LIVE_GEMINI_KEY_API, geminiduplex: LIVE_GEMINI_KEY_API }
+    const routes = { doubao: LIVE_DOUBAO_KEY_API, qwen: LIVE_QWEN_KEY_API, qwenlive: LIVE_QWEN_KEY_API, gpt: LIVE_GPT_KEY_API, gptlive: LIVE_GPT_KEY_API, gemini: LIVE_GEMINI_KEY_API, geminiduplex: LIVE_GEMINI_KEY_API }
     await request<{ ok: true }>(routes[provider], { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },
   answer: async (provider, sdp, signal, memory, call) => await request<SdpAnswer>(

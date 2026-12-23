@@ -20,6 +20,7 @@ import { LiveSession, type SocketLike } from './live-session.ts'
 import { DoubaoSession } from './doubao-session.ts'
 import { HelperScreen } from './helper-screen.ts'
 import { DisplayCapture } from './screen.ts'
+import { QwenLiveSession } from './qwen-live-session.ts'
 import { QwenSession } from './qwen-session.ts'
 import { GeminiDuplexSession } from './gemini-duplex-session.ts'
 import { GptLiveSession } from './gpt-live-session.ts'
@@ -186,6 +187,7 @@ export function apply(ctx: ClientContext): void {
       if (provider === 'gpt') return new RealtimeSession(events, webrtc(provider))
       if (provider === 'gptlive') return new GptLiveSession(events, webrtc(provider))
       if (provider === 'geminiduplex') return new GeminiDuplexSession(events, webrtc(provider))
+      if (provider === 'qwenlive') return new QwenLiveSession(events, later)
       if (provider === 'doubao') return new DoubaoSession(events)
       if (provider === 'qwen') return new QwenSession(events)
       return new LiveSession({

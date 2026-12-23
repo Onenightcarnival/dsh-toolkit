@@ -46,7 +46,7 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
   const provider = raw.provider ?? defaults.provider
-  if (provider !== 'gemini' && provider !== 'geminiduplex' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'gptlive' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
+  if (provider !== 'gemini' && provider !== 'geminiduplex' && provider !== 'qwen' && provider !== 'qwenlive' && provider !== 'gpt' && provider !== 'gptlive' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
   const doubaoMode = raw.doubaoMode ?? defaults.doubaoMode
   if (doubaoMode !== 'duplex' && doubaoMode !== 'turn') throw new SettingsError('doubaoMode', 'unknown Doubao interaction mode')
   const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
@@ -55,13 +55,15 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
   if (typeof qwenWorkspace !== 'string' || (qwenWorkspace !== '' && !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(qwenWorkspace))) {
     throw new SettingsError('qwenWorkspace', 'invalid Bailian workspace ID')
   }
-  if (provider === 'qwen' && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
+  if ((provider === 'qwen' || provider === 'qwenlive') && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
   const restoreMemory = raw.restoreMemory ?? defaults.restoreMemory
   if (typeof restoreMemory !== 'boolean') throw new SettingsError('restoreMemory', 'restoreMemory must be a boolean')
   return {
     provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory,
     doubaoVoice: token('doubaoVoice', raw.doubaoVoice ?? defaults.doubaoVoice),
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
+    qwenLiveBackend: token('qwenLiveBackend', raw.qwenLiveBackend ?? defaults.qwenLiveBackend),
+    qwenLiveVoice: token('qwenLiveVoice', raw.qwenLiveVoice ?? defaults.qwenLiveVoice),
     gptModel: token('gptModel', raw.gptModel ?? defaults.gptModel),
     gptVoice: token('gptVoice', raw.gptVoice ?? defaults.gptVoice),
     gptLiveBackend: token('gptLiveBackend', raw.gptLiveBackend ?? defaults.gptLiveBackend),

@@ -1,6 +1,6 @@
-import type { LIVE_SCREEN_SOCKET_API, LIVE_DOUBAO_SOCKET_API, LIVE_QWEN_SOCKET_API } from '../protocol.ts'
+import type { LIVE_SCREEN_SOCKET_API, LIVE_DOUBAO_SOCKET_API, LIVE_QWEN_LIVE_SOCKET_API, LIVE_QWEN_SOCKET_API } from '../protocol.ts'
 
-type RelayPath = typeof LIVE_SCREEN_SOCKET_API | typeof LIVE_DOUBAO_SOCKET_API | typeof LIVE_QWEN_SOCKET_API
+type RelayPath = typeof LIVE_SCREEN_SOCKET_API | typeof LIVE_DOUBAO_SOCKET_API | typeof LIVE_QWEN_SOCKET_API | typeof LIVE_QWEN_LIVE_SOCKET_API
 
 interface StreamHost {
   readonly __DSH_TRANSPORT__?: { readonly streamBaseUrl?: string }
