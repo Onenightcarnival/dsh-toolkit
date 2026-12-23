@@ -23,6 +23,8 @@ export const GPT_LIVE_MODEL = 'gpt-live-1.2'
 /** Backend models the settings page offers for GPT-Live delegation; the first is the default. */
 export const GPT_LIVE_BACKENDS = ['gpt-6-luna', 'gpt-6-sol', 'gpt-6.3-astra'] as const
 export type VoiceProvider = 'gemini' | 'qwen' | 'gpt' | 'gptlive' | 'doubao'
+/** Voice providers that take the user's screen. */
+export type ScreenProvider = Extract<VoiceProvider, 'doubao' | 'gptlive'>
 export type InteractionMode = 'turn' | 'duplex'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
@@ -132,6 +134,11 @@ export const DEFAULT_SETTINGS: LiveSettings = {
 export function interactionMode(settings: LiveSettings): InteractionMode {
   if (settings.provider === 'doubao') return settings.doubaoMode
   return settings.provider === 'gptlive' ? 'duplex' : 'turn'
+}
+
+/** Whether calls of a provider take the user's screen. */
+export function takesScreen(provider: VoiceProvider): provider is ScreenProvider {
+  return provider === 'doubao' || provider === 'gptlive'
 }
 
 /** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */

@@ -4,18 +4,37 @@
 
 Voice assistant plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (`dsh`): a full-duplex voice call with Doubao SeedRealtime, Gemini Live, Qwen-Omni-Realtime, OpenAI GPT Realtime or OpenAI GPT-Live in the right sidebar that hands tasks said in the call to the current session's agent. Entry point: the "Voice assistant" button at the right of the session input; options are in Settings → Voice assistant.
 
-## Doubao calls and screen sharing
+## Doubao calls
 
 1. In Settings → Voice assistant, select Volcengine · Doubao SeedRealtime.
 2. Check that SeedRealtime 1.0 is enabled in [Activation management](https://console.volcengine.com/speech/new/setting/activate). Select the same project in [Speech API keys](https://console.volcengine.com/speech/new/setting/apikeys), enter its key in Voice assistant settings and save. Configured means the host can resolve the key. The service checks access when the call connects.
-3. Start a call and choose Share screen. On Windows Desktop, select one window or monitor in the Windows picker. The web client uses its browser’s built-in picker.
-4. Cancel selection or stop sharing in the panel or the session header when collapsed. Muting affects the microphone alone. Stopping sharing keeps the call open. Hanging up or switching sessions ends sharing. Each new call requires a fresh selection.
-
-Windows Desktop includes an x64 helper using Windows Graphics Capture and Direct3D 11. It starts on request and sends frames only after selection. Closing the source, disconnecting or stopping sharing ends the helper independently of voice. The system capture border retains its default setting.
-
-Sharing starts off. The local relay sends the selected view to Volcengine without system audio. JPEG frames preserve the aspect ratio with a maximum long edge of 1280 and short edge of 720 pixels, at most twice a second. Unchanged frames refresh every five seconds while the source produces frames. The plugin stores no images. Transcripts can contain details from the screen. The workspace agent receives text instructions only.
 
 The [SeedRealtime protocol](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh) uses WebSocket and model version `1.3.0.0`. Mono PCM16 input uses 16 kHz in 20 ms packets. Output uses 24 kHz. Server cancellation clears queued playback. A disconnected call requires redialing.
+
+## Screen sharing
+
+Doubao and GPT-Live calls take the user's screen.
+
+1. Start a call and choose Share screen in the panel.
+2. Select one window or display in the picker of the system. The web client uses its browser's built-in picker.
+3. Cancel selection or stop sharing in the panel, or in the session header when the sidebar is collapsed.
+
+| Client | Capture |
+|---|---|
+| Windows Desktop | Helper `dsh-screen-win32-x64.exe` with Windows Graphics Capture and Direct3D 11 |
+| macOS Desktop | Helper `dsh-screen-darwin` for Apple silicon and Intel with ScreenCaptureKit; the system picker requires macOS 14 |
+| Web | `getDisplayMedia` of the browser. GPT-Live requires a Chromium browser |
+
+- Sharing starts off. Muting affects the microphone alone. Stopping sharing keeps the call open. Hanging up or switching sessions ends sharing. Each new call requires a fresh selection.
+- The helper starts on request and sends frames only after selection. Closing the source, disconnecting or stopping sharing ends it independently of voice.
+- JPEG frames preserve the aspect ratio with a maximum long edge of 1280 and short edge of 720 pixels, at most twice a second, without system audio. The plugin stores no images. Transcripts can contain details from the screen.
+- On macOS, a picker still open when the call ends or drops stays on screen; press Esc to close it. A selection made in it then shares nothing.
+- The workspace agent receives text instructions only.
+
+| Provider | Path of the picture |
+|---|---|
+| Doubao | The local relay sends the JPEG frames to Volcengine. Unchanged frames refresh every five seconds while the source produces frames |
+| GPT-Live | The browser sends a video track of at most 600 kbit/s to OpenAI over WebRTC. The service adds sampled frames to a delegated request, so the cloud delegation model can put what the screen shows into the instruction. OpenAI bills a call at the video rate while it carries video |
 
 ## Three parties
 
@@ -196,7 +215,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`: a subset of the settings fields | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/doubao/key` | `{ key }` | `{ ok }` after storing the key under `doubaoApiKeyEnv` |
-| `WS /api/dsh-livechat/screen/socket` | Authenticated loopback WebSocket | Windows picker and one JPEG per binary message after selection. Disconnecting ends capture |
+| `WS /api/dsh-livechat/screen/socket` | Authenticated loopback WebSocket | System picker of the desktop client and one JPEG per binary message after selection. Disconnecting ends capture |
 | `WS /api/dsh-livechat/doubao/socket` | Same-origin WebSocket upgrade | Doubao duplex audio, screen frames and session events |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | `{ ok }` after storing the key under `qwenApiKeyEnv` |
 | `WS /api/dsh-livechat/qwen/socket` | Same-origin WebSocket upgrade | Bidirectional Bailian audio and session events |
@@ -238,7 +257,12 @@ Local routes; they accept only same-origin requests with a browser session on a 
 
 ## Development
 
-Windows builds require Visual Studio 2022 C++ x64 tools and a Windows SDK with C++/WinRT. The standalone and Toolkit builds compile `native/capture.cpp` to `lib/dsh-screen-win32-x64.exe`. Cross-platform packaging takes a prebuilt helper from `DSH_SCREEN_BINARY`. Non-Windows builds without it include web capture only. The helper’s `--self-test` uses a synthetic texture and writes a four-byte little-endian length followed by a JPEG to stdout.
+| Helper | Source | Requirement |
+|---|---|---|
+| `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows, Visual Studio 2022 C++ x64 tools and a Windows SDK with C++/WinRT |
+| `lib/dsh-screen-darwin` | `native/capture.m` | macOS, Xcode command line tools |
+
+The standalone and Toolkit builds compile the helper of the running platform. `DSH_SCREEN_BINARY` lists prebuilt helpers instead, separated as in `PATH`; the release includes both. A client whose helper is missing reports capture as unavailable. `--self-test` uses a synthetic picture and writes a four-byte little-endian length followed by a JPEG to stdout.
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

@@ -3,8 +3,8 @@ import { bytesToBase64 } from './base64.ts'
 import { relayUrl } from './relay-socket.ts'
 import type { ScreenCapture, ScreenEnd } from './screen.ts'
 
-/** The first JPEG confirms the user's selection and a live Windows capture. */
-export class WindowsScreen implements ScreenCapture {
+/** Capture by the desktop helper on the host. The first JPEG confirms the user's selection and a live capture. */
+export class HelperScreen implements ScreenCapture {
   private socket?: WebSocket
   private finish?: () => void
 

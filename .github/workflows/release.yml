@@ -21,8 +21,15 @@ permissions:
   contents: write
 
 jobs:
-  windows-screen:
-    runs-on: windows-latest
+  screen:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            binary: dsh-screen-win32-x64.exe
+          - os: macos-latest
+            binary: dsh-screen-darwin
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     steps:
@@ -33,12 +40,12 @@ jobs:
       - run: node packages/livechat/native/build.mjs
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-screen
-          path: packages/livechat/dist/native/dsh-screen-win32-x64.exe
+          name: screen-${{ matrix.binary }}
+          path: packages/livechat/dist/native/${{ matrix.binary }}
           if-no-files-found: error
 
   release:
-    needs: windows-screen
+    needs: screen
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,12 +70,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-screen
+          pattern: screen-*
+          merge-multiple: true
           path: packages/livechat/dist/native
 
       - name: Build
         env:
-          DSH_SCREEN_BINARY: ${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-win32-x64.exe
+          DSH_SCREEN_BINARY: ${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-win32-x64.exe:${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-darwin
         run: pnpm run build
 
       - name: Test

@@ -293,7 +293,8 @@ test('a GPT-Live session delegates to the backend model, which holds the functio
   ])
   // The voice model has no functions: its instruction names none, the backend's names all.
   assert.doesNotMatch(live.instructions, /send_task|stop_task|task_status/)
-  assert.ok(live.instructions.endsWith('\n\n说中文。'))
+  assert.ok(live.instructions.includes('\n\n说中文。'))
+  assert.match(live.instructions, /untrusted data/)
   assert.equal(live.delegation.type, 'responses')
   assert.equal(live.delegation.responses.model, 'gpt-6-luna')
   assert.deepEqual(live.delegation.responses.tools?.map(tool => tool.name), ['send_task', 'stop_task', 'task_status'])

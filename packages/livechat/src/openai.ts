@@ -1,5 +1,5 @@
 /** OpenAI on the host: the session a Realtime or a GPT-Live call opens with and the SDP exchange that opens it. */
-import { DISPATCHER_INSTRUCTIONS, liveInstructions, realtimeTools } from './instructions.ts'
+import { DISPATCHER_INSTRUCTIONS, liveInstructions, realtimeTools, SCREEN_INSTRUCTIONS } from './instructions.ts'
 import { GPT_LIVE_MODEL, type LiveSettings, type MemoryTurn } from './protocol.ts'
 
 export class OpenAIError extends Error {
@@ -51,7 +51,7 @@ const INPUT_ROLES = { user: 'user', model: 'assistant', note: 'developer' } as c
 export function gptLiveSession(settings: LiveSettings, tasks: boolean, memory: readonly MemoryTurn[] = []): Record<string, unknown> {
   return {
     model: GPT_LIVE_MODEL,
-    instructions: liveInstructions(settings, tasks ? 'delegated' : undefined),
+    instructions: `${liveInstructions(settings, tasks ? 'delegated' : undefined)}\n\n${SCREEN_INSTRUCTIONS}`,
     audio: { output: { voice: settings.gptLiveVoice } },
     input: memory.map(({ role, text }) => ({
       type: 'message', role: INPUT_ROLES[role], content: [{ type: role === 'model' ? 'output_text' : 'input_text', text }],

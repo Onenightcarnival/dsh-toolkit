@@ -23,6 +23,10 @@ export class Peer {
   remote?: string
   closed = false
   attached?: unknown
+  /** Tracks the video sender was given, in order. */
+  video: unknown[] = []
+  /** What the answer made of the offered video. */
+  videoDirection = 'sendonly'
   sent: Sent[] = []
   onconnectionstatechange?: () => void
   channel = {
@@ -38,6 +42,11 @@ export class Peer {
   }
 
   addTransceiver(kind: string, options: { direction: string }) {
+    if (kind === 'video') {
+      assert.equal(options.direction, 'sendonly')
+      const direction = (): string => this.videoDirection
+      return { get currentDirection() { return direction() }, sender: { replaceTrack: async (value: unknown) => { this.video.push(value) } } }
+    }
     assert.deepEqual([kind, options.direction], ['audio', 'sendrecv'])
     return { sender: { replaceTrack: async (value: unknown) => { this.attached = value } } }
   }

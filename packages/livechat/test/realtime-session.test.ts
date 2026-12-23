@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { RealtimeSession, TRANSCRIPT_WAIT_MS } from '../src/client/realtime-session.ts'
-import { tcpCandidates, UDP_WAIT_MS } from '../src/client/webrtc-call.ts'
+import { RECOVERY_MS, tcpCandidates, UDP_WAIT_MS } from '../src/client/webrtc-call.ts'
 import { ANSWER, harness as webrtcHarness, TCP, UDP, type Harness, type Peer } from './webrtc-harness.ts'
 
 const harness = (t: TestContext): Harness<RealtimeSession> => webrtcHarness(t, 'session.created', (events, deps) => new RealtimeSession(events, deps))
@@ -193,6 +193,20 @@ test('a failed response, a lost connection and an error before the session exist
   second.connectionState = 'failed'
   second.onconnectionstatechange?.()
   assert.deepEqual(lost.log, ['live', 'WebRTC failed'])
+
+  // A moment without contact ends the call only when it does not come back.
+  const shaky = harness(t)
+  const third = await shaky.live()
+  third.connectionState = 'disconnected'
+  third.onconnectionstatechange?.()
+  third.connectionState = 'connected'
+  third.onconnectionstatechange?.()
+  await shaky.elapse(RECOVERY_MS)
+  assert.deepEqual(shaky.log, ['live'])
+  third.connectionState = 'disconnected'
+  third.onconnectionstatechange?.()
+  await shaky.elapse(RECOVERY_MS)
+  assert.deepEqual(shaky.log, ['live', 'WebRTC disconnected'])
 
   const refused = harness(t)
   refused.session.start()

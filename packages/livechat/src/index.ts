@@ -18,7 +18,7 @@ import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http
 import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
   DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
-  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest,
+  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, takesScreen,
   type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
@@ -328,7 +328,8 @@ function applyImpl(ctx: Context, config?: Config): void {
   keyRoute(LIVE_DOUBAO_KEY_API, 'doubao key', doubaoCredential, 'Volcengine Speech')
   keyRoute(LIVE_GPT_KEY_API, 'gpt key', gptCredential, 'OpenAI')
 
-  const socketRoute = (path: string, provider: 'doubao' | 'qwen', credential: string): void => {
+  /** An authenticated same-origin WebSocket route; `open` takes the accepted socket and the current settings. */
+  const socketRoute = (path: string, label: string, open: (browser: WebSocket, settings: LiveSettings) => void): void => {
     ctx.effect(() => {
       const sockets = new WebSocketServer({ noServer: true, maxPayload: 2 * 1024 * 1024 })
       const unregister = ctx.webServer.registerUpgrade({
@@ -344,19 +345,7 @@ function applyImpl(ctx: Context, config?: Config): void {
           }
           sockets.handleUpgrade(req, socket, head, (browser) => {
             browser.on('error', () => { browser.terminate() })
-            const settings = store.get()
-            if (settings.provider !== provider) { relayError(browser, provider + ' is not selected'); return }
-            if (path === LIVE_SCREEN_SOCKET_API) {
-              if (process.platform === 'win32') nativeScreen(browser)
-              else browser.close(1000, 'unavailable')
-              return
-            }
-            void resolveKey([credential]).then((key) => {
-              if (browser.readyState !== WebSocket.OPEN) return
-              if (!key) { relayError(browser, 'credential ' + credential + ' is not set'); return }
-              if (provider === 'doubao') relayRealtime(browser, DOUBAO_URL, key, doubaoSetup(settings, tasksAvailable()))
-              else relayRealtime(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
-            }).catch(() => { relayError(browser, 'Could not open the ' + provider + ' WebSocket') })
+            open(browser, store.get())
           })
         },
       })
@@ -365,11 +354,25 @@ function applyImpl(ctx: Context, config?: Config): void {
         for (const client of sockets.clients) client.terminate()
         sockets.close()
       }
-    }, 'dsh-livechat: ' + provider + ' WebSocket relay')
+    }, `dsh-livechat: ${label} WebSocket`)
   }
-  socketRoute(LIVE_QWEN_SOCKET_API, 'qwen', qwenCredential)
-  socketRoute(LIVE_DOUBAO_SOCKET_API, 'doubao', doubaoCredential)
-  socketRoute(LIVE_SCREEN_SOCKET_API, 'doubao', doubaoCredential)
+  const relayRoute = (path: string, provider: 'doubao' | 'qwen', credential: string): void => {
+    socketRoute(path, provider, (browser, settings) => {
+      if (settings.provider !== provider) { relayError(browser, provider + ' is not selected'); return }
+      void resolveKey([credential]).then((key) => {
+        if (browser.readyState !== WebSocket.OPEN) return
+        if (!key) { relayError(browser, 'credential ' + credential + ' is not set'); return }
+        if (provider === 'doubao') relayRealtime(browser, DOUBAO_URL, key, doubaoSetup(settings, tasksAvailable()))
+        else relayRealtime(browser, qwenSocketURL(settings), key, qwenSetup(settings, tasksAvailable()))
+      }).catch(() => { relayError(browser, 'Could not open the ' + provider + ' WebSocket') })
+    })
+  }
+  relayRoute(LIVE_QWEN_SOCKET_API, 'qwen', qwenCredential)
+  relayRoute(LIVE_DOUBAO_SOCKET_API, 'doubao', doubaoCredential)
+  socketRoute(LIVE_SCREEN_SOCKET_API, 'screen', (browser, settings) => {
+    if (takesScreen(settings.provider)) nativeScreen(browser)
+    else browser.close(1000, 'unavailable')
+  })
 
   /** A route that exchanges the browser's SDP offer for the answer of an OpenAI call. */
   const sdpRoute = (

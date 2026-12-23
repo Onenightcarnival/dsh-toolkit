@@ -29,6 +29,8 @@ export interface ServiceEvent {
 const CONNECT_TIMEOUT_MS = 35_000
 /** Time a connection offered UDP and TCP candidates may take before it is redialled over TCP only. */
 export const UDP_WAIT_MS = 6000
+/** Time a connection that lost contact may take to recover before the call ends. */
+export const RECOVERY_MS = 8000
 
 function detail(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -80,6 +82,7 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
   private muted = false
   private cancelTimeout?: () => void
   private cancelFallback?: () => void
+  private cancelRecovery?: () => void
 
   constructor(protected readonly events: SessionEvents, protected readonly deps: WebRtcDeps) {}
 
@@ -110,6 +113,9 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
     if (this.abort.signal.aborted || !this.started || this.channel?.readyState !== 'open') return
     this.channel.send(JSON.stringify(event))
   }
+
+  /** Add what the session needs besides audio to a connection before its offer is made. */
+  protected prepare(_peer: RTCPeerConnection): void { /* Audio alone by default. */ }
 
   /** Let go of the connection of an ended call. */
   protected release(peer: RTCPeerConnection): void { peer.close() }
@@ -149,8 +155,13 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
       void this.audio.play().catch((error: unknown) => { this.close(detail(error)) })
     }
     peer.onconnectionstatechange = () => {
-      if (peer === this.peer && ['disconnected', 'failed', 'closed'].includes(peer.connectionState)) this.close(`WebRTC ${peer.connectionState}`)
+      if (peer !== this.peer) return
+      this.cancelRecovery?.()
+      if (peer.connectionState === 'failed' || peer.connectionState === 'closed') this.close(`WebRTC ${peer.connectionState}`)
+      // Contact lost for a moment comes back by itself.
+      else if (peer.connectionState === 'disconnected') this.cancelRecovery = this.deps.later(RECOVERY_MS, () => { this.close('WebRTC disconnected') })
     }
+    this.prepare(peer)
     this.bind(peer, peer.createDataChannel('oai-events'))
     await peer.setLocalDescription(await peer.createOffer())
     signal.throwIfAborted()
@@ -205,6 +216,7 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
     this.abort.abort()
     this.cancelTimeout?.()
     this.cancelFallback?.()
+    this.cancelRecovery?.()
     this.ended()
     for (const track of this.stream?.getTracks() ?? []) track.stop()
     if (this.peer) this.release(this.peer)

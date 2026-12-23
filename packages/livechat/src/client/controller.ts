@@ -68,7 +68,10 @@ export interface SessionLike {
   start(): void
   stop(): void
   readonly framesPerMessage?: number
-  sendVideoFrame?(image: string): void
+  /** Take a JPEG picture of the shared screen, in Base64; absent when the call takes none. */
+  readonly sendVideoFrame?: ((image: string) => void) | undefined
+  /** The user stopped sharing the screen. */
+  endVideo?(): void
   sendAudio?(pcm: Uint8Array): void
   pauseAudio?(): void
   setMuted?(muted: boolean): void
@@ -145,6 +148,8 @@ export function isSpeech(entry: LiveEntry): entry is SpeechEntry {
 
 export interface LiveCallState {
   readonly phase: LivePhase
+  /** Voice provider of the call; absent while idle. */
+  readonly provider?: VoiceProvider
   /** Session of the call; absent while idle. */
   readonly sessionId?: string
   /** The microphone is not sent. */
@@ -313,6 +318,7 @@ export class LiveController implements Observable<LiveCallState> {
     if (run !== this.run) return
     // OpenAI calls carry audio over WebRTC media tracks.
     const { provider } = status.settings
+    this.publish({ provider })
     if (provider !== 'gpt' && provider !== 'gptlive' && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
@@ -650,6 +656,7 @@ export class LiveController implements Observable<LiveCallState> {
     if (!capture) return
     this.screen = undefined
     capture.stop()
+    this.session?.endVideo?.()
     this.publish({ screen: failure ?? 'off' })
   }
 
@@ -682,7 +689,10 @@ export class LiveController implements Observable<LiveCallState> {
   private publish(patch: Partial<LiveCallState>): void {
     const next = { ...this.state, ...patch }
     if (next.phase !== 'live') delete next.screen
-    if (next.sessionId === undefined) delete (next as { sessionId?: string }).sessionId
+    if (next.sessionId === undefined) {
+      delete (next as { sessionId?: string }).sessionId
+      delete (next as { provider?: VoiceProvider }).provider
+    }
     if (next.error === undefined) delete (next as { error?: LiveError }).error
     this.state = next
     for (const listener of this.listeners) listener()

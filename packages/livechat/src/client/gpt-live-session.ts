@@ -2,6 +2,7 @@ import { NOTE_PREFIX } from '../instructions.ts'
 import type { LiveFunctionCall } from '../protocol.ts'
 import type { SessionNote } from './controller.ts'
 import { noteTurn, type MemoryTurn } from './notes.ts'
+import { PictureTrack } from './picture-track.ts'
 import { parseArguments, WebRtcCall, type ServiceEvent, type ServiceFailure } from './webrtc-call.ts'
 
 type Side = 'user' | 'model'
@@ -29,6 +30,9 @@ export const UTTERANCE_GAP_MS = 1500
 /** Time an ended call keeps its connection for the service to finish the session. */
 export const DRAIN_MS = 2000
 
+/** Limits of the shared screen's video: a still page of text needs little, and speech shares the connection. */
+const VIDEO_LIMITS: RTCRtpEncodingParameters = { maxBitrate: 600_000, maxFramerate: 2 }
+
 /** Parts of a text of at most {@link CONTEXT_CHARS} characters. */
 function parts(text: string): string[] {
   const chars = Array.from(text)
@@ -39,7 +43,8 @@ function parts(text: string): string[] {
  * One GPT-Live call. The voice model listens and speaks at the same time and delegates requests; the backend model of
  * the session takes them and calls the task functions, whose results continue its response. Workspace notes enter the
  * voice model's context at any time: an announced one as commentary it tells the user, any other one as silent context.
- * The memory opens the session. The service reports no turns: a pause ends an utterance.
+ * The memory opens the session. The service reports no turns: a pause ends an utterance. A shared screen is a video track
+ * that is negotiated with every call and carries pictures only while the user shares.
  */
 export class GptLiveSession extends WebRtcCall<GptLiveEvent> {
   readonly seedsAtStart = true
@@ -47,6 +52,8 @@ export class GptLiveSession extends WebRtcCall<GptLiveEvent> {
   protected readonly startedEvent = 'session.started'
   /** Function calls of the backend that have no result yet. */
   private readonly calls = new Set<string>()
+  private video?: RTCRtpTransceiver
+  private pictures?: PictureTrack
   private readonly ends = new Map<Side, { at: number; cancel: () => void }>()
 
   /** Take the memory the session opens with; refused once the call has started. */
@@ -74,9 +81,26 @@ export class GptLiveSession extends WebRtcCall<GptLiveEvent> {
     return true
   }
 
+  /** Takes a picture of the shared screen; absent when the call has no video. */
+  get sendVideoFrame(): ((image: string) => void) | undefined {
+    return PictureTrack.supported() && this.video?.currentDirection === 'sendonly' ? (image) => { this.show(image) } : undefined
+  }
+
+  endVideo(): void {
+    if (this.pictures === undefined) return
+    this.pictures.stop()
+    this.pictures = undefined
+    void this.video?.sender.replaceTrack(null).catch(() => undefined)
+    this.context('instructions', 'The user stopped sharing the screen. Treat earlier pictures as history; you have no live view now. Do not announce this change.')
+  }
+
   override stop(): void {
     this.send({ type: 'session.close' })
     super.stop()
+  }
+
+  protected override prepare(peer: RTCPeerConnection): void {
+    this.video = peer.addTransceiver('video', { direction: 'sendonly', sendEncodings: [VIDEO_LIMITS] })
   }
 
   protected override release(peer: RTCPeerConnection): void {
@@ -108,9 +132,21 @@ export class GptLiveSession extends WebRtcCall<GptLiveEvent> {
 
   protected ended(): void {
     for (const { cancel } of this.ends.values()) cancel()
+    this.pictures?.stop()
+    this.pictures = undefined
   }
 
-  private context(kind: 'thinking' | 'commentary', content: string): void {
+  private show(image: string): void {
+    if (!this.started || this.abort.signal.aborted) return
+    if (this.pictures === undefined) {
+      const pictures = this.pictures = new PictureTrack()
+      void this.video?.sender.replaceTrack(pictures.track).catch(() => undefined)
+      this.context('instructions', 'The user is sharing the screen now. Use the new pictures as the current view. Do not announce this change.')
+    }
+    void this.pictures.show(image).catch(() => undefined)
+  }
+
+  private context(kind: 'thinking' | 'commentary' | 'instructions', content: string): void {
     this.send({ type: `session.${kind}.append`, delegation_id: null, content })
   }
 

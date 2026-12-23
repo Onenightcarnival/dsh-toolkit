@@ -4,18 +4,37 @@
 
 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`dsh`）的语音助手插件：在右侧栏与豆包 SeedRealtime、Gemini Live、Qwen-Omni-Realtime、OpenAI GPT Realtime 或 OpenAI GPT-Live 进行全双工语音通话，并把通话中说出的任务交给当前会话的智能体。入口：会话输入框右侧的「语音助手」按钮；选项在「设置 → 语音助手」。
 
-## 豆包通话与屏幕共享
+## 豆包通话
 
 1. 打开「设置 → 语音助手」，选择「火山引擎 · 豆包 SeedRealtime」。
 2. 在豆包语音控制台的[开通管理](https://console.volcengine.com/speech/new/setting/activate)确认「豆包实时音视频通话模型 1.0」已开通。在 [API Key 管理](https://console.volcengine.com/speech/new/setting/apikeys)选择同一项目，将密钥填入语音助手设置并保存。「已配置」表示宿主能取得密钥，接通时验证服务权限。
-3. 开始通话，点击「共享屏幕」。Windows 桌面版通过系统选择器选择一个窗口或显示器。Web 版使用当前浏览器的共享选择器。
-4. 在通话面板或收起后的会话标题栏可取消选择、停止共享。静音只关闭麦克风上行。停止共享保留语音通话，挂断或切换会话结束共享。下一次通话需重新选择。
-
-Windows 桌面版随包提供 x64 采集组件，依赖 Windows Graphics Capture 和 Direct3D 11。首次点击时启动组件，用户选定来源后开始传输。关闭目标窗口、断开连接或停止共享时组件退出，通话可继续。系统的采集边框保持默认设置。
-
-共享默认关闭。所选画面经本机中继发送至火山引擎，不采集系统声音。画面按比例缩放到最长边 1280、最短边 720 像素以内，JPEG 编码，每秒至多 2 帧。相同画面在采集源持续出帧时每 5 秒刷新。插件不保存画面，转写可能包含画面内容。会话智能体只接收文本任务指令。
 
 [SeedRealtime 协议](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh)使用 WebSocket，模型版本 `1.3.0.0`。单声道 PCM16 输入 16 kHz，每包 20 毫秒，输出 24 kHz。服务端取消回复时清空播放队列。连接中断后需重新拨打。
+
+## 屏幕共享
+
+豆包和 GPT-Live 的通话支持屏幕共享。
+
+1. 开始通话，在面板点击「共享屏幕」。
+2. 在系统选择器中选择一个窗口或显示器。Web 版使用当前浏览器的共享选择器。
+3. 在通话面板或收起后的会话标题栏取消选择、停止共享。
+
+| 客户端 | 采集方式 |
+|---|---|
+| Windows 桌面版 | 组件 `dsh-screen-win32-x64.exe`，使用 Windows Graphics Capture 和 Direct3D 11 |
+| macOS 桌面版 | 组件 `dsh-screen-darwin`，适用于 Apple 芯片和 Intel，使用 ScreenCaptureKit，系统选择器需要 macOS 14 |
+| Web 版 | 浏览器的 `getDisplayMedia`。GPT-Live 需要 Chromium 内核浏览器 |
+
+- 共享默认关闭。静音只关闭麦克风上行。停止共享保留语音通话，挂断或切换会话结束共享。下一次通话需重新选择。
+- 组件在点击时启动，用户选定来源后开始传输。关闭来源、断开连接或停止共享时组件退出，通话可继续。
+- 画面按比例缩放到最长边 1280、最短边 720 像素以内，JPEG 编码，每秒至多 2 帧，不采集系统声音。插件不保存画面，转写可能包含画面内容。
+- macOS 上，通话结束或断开时仍打开的系统选择器会留在屏幕上，按 Esc 关闭；此时在其中选择不会共享任何画面。
+- 会话智能体只接收文本任务指令。
+
+| 语音服务 | 画面去向 |
+|---|---|
+| 豆包 | 本机中继将 JPEG 帧发送至火山引擎。相同画面在采集源持续出帧时每 5 秒刷新 |
+| GPT-Live | 浏览器通过 WebRTC 将至多 600 kbit/s 的视频轨道发送至 OpenAI。服务端将抽样画面附在委派请求中，云端委派模型可将画面内容写入任务指令。通话带视频期间，OpenAI 按视频费率计费 |
 
 ## 三方
 
@@ -196,7 +215,7 @@ OpenAI GPT-Live 使用 WebRTC 和 [Responses 委派](https://developers.openai.c
 | `GET /api/dsh-livechat/status` | — | `{ ok, configured, credentials, providers, tasks, settings }` |
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`：设置字段的子集 | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/doubao/key` | `{ key }` | 写入 `doubaoApiKeyEnv` 对应的凭证后返回 `{ ok }` |
-| `WS /api/dsh-livechat/screen/socket` | 本机已认证 WebSocket | Windows 系统选择器，选定后每条二进制消息含一帧 JPEG。断开即停止 |
+| `WS /api/dsh-livechat/screen/socket` | 本机已认证 WebSocket | 桌面客户端的系统选择器，选定后每条二进制消息含一帧 JPEG。断开即停止 |
 | `WS /api/dsh-livechat/doubao/socket` | 同源 WebSocket 升级 | 豆包双向语音、画面与会话事件 |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | 写入 `qwenApiKeyEnv` 指定的凭证后返回 `{ ok }` |
 | `WS /api/dsh-livechat/qwen/socket` | 同源 WebSocket 升级 | 百炼双向音频与会话事件 |
@@ -238,7 +257,12 @@ OpenAI GPT-Live 使用 WebRTC 和 [Responses 委派](https://developers.openai.c
 
 ## 开发
 
-Windows 构建使用 Visual Studio 2022 C++ x64 工具和含 C++/WinRT 的 Windows SDK。独立包与 Toolkit 将 `native/capture.cpp` 编译为 `lib/dsh-screen-win32-x64.exe`。跨平台打包时用 `DSH_SCREEN_BINARY` 指定已编译的文件。非 Windows 构建未指定该文件时仅包含 Web 采集。组件的 `--self-test` 使用合成纹理，向标准输出写入 4 字节小端长度与 JPEG。
+| 组件 | 源码 | 构建要求 |
+|---|---|---|
+| `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows，Visual Studio 2022 C++ x64 工具和含 C++/WinRT 的 Windows SDK |
+| `lib/dsh-screen-darwin` | `native/capture.m` | macOS，Xcode 命令行工具 |
+
+独立包与 Toolkit 的构建编译当前平台的组件。`DSH_SCREEN_BINARY` 改为指定已编译的组件，多个路径按 `PATH` 的格式分隔；发布包包含两个组件。缺少对应组件的客户端显示采集不可用。`--self-test` 使用合成画面，向标准输出写入 4 字节小端长度与 JPEG。
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

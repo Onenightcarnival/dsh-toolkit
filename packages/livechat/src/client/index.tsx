@@ -18,7 +18,7 @@ import { LivePanel } from './LivePanel.tsx'
 import { LivePill } from './LivePill.tsx'
 import { LiveSession, type SocketLike } from './live-session.ts'
 import { DoubaoSession } from './doubao-session.ts'
-import { WindowsScreen } from './windows-screen.ts'
+import { HelperScreen } from './helper-screen.ts'
 import { DisplayCapture } from './screen.ts'
 import { QwenSession } from './qwen-session.ts'
 import { GptLiveSession } from './gpt-live-session.ts'
@@ -160,7 +160,8 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => services.locale.register(NS, { zh, en }), 'dsh-livechat: dictionaries')
   const t = services.locale.bind(NS)
 
-  const windowsDesktop = globalThis.location?.protocol === 'dsh-app:' && navigator.userAgent.includes('Windows')
+  // The desktop client offers pages no display capture: its host runs a helper with the system's picker.
+  const helperDesktop = globalThis.location?.protocol === 'dsh-app:' && /Windows|Macintosh/.test(navigator.userAgent)
   const displayCapture = typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function' ? () => new DisplayCapture() : undefined
   const controller = new LiveController({
     announcement: (event) => {
@@ -174,7 +175,7 @@ export function apply(ctx: ClientContext): void {
         default: return undefined
       }
     },
-    createScreen: windowsDesktop ? () => new WindowsScreen() : displayCapture,
+    createScreen: helperDesktop ? () => new HelperScreen() : displayCapture,
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
     createSession: (events, provider) => {

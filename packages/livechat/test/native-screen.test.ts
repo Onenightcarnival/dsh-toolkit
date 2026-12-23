@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { WebSocketServer } from 'ws'
-import { WindowsScreen } from '../src/client/windows-screen.ts'
+import { HelperScreen } from '../src/client/helper-screen.ts'
 import { FrameReader, nativeScreen } from '../src/native-screen.ts'
 import { LIVE_SCREEN_SOCKET_API } from '../src/protocol.ts'
 
@@ -30,7 +32,7 @@ async function localPicker() {
   const address = server.address()
   assert.ok(address && typeof address === 'object')
   const url = 'ws://127.0.0.1:' + String(address.port) + LIVE_SCREEN_SOCKET_API
-  const capture = new WindowsScreen(() => new WebSocket(url))
+  const capture = new HelperScreen(() => new WebSocket(url))
   const close = (): void => {
     capture.stop()
     for (const client of server.clients) client.terminate()
@@ -84,4 +86,19 @@ test('native picker cancellation, denial and capture failure stay distinct', { t
     await capture.start(() => assert.fail(), (failure) => { outcomes.push(failure); capture.stop() })
     assert.deepEqual(outcomes, [reason])
   }
+})
+
+const helper = { win32: 'dsh-screen-win32-x64.exe', darwin: 'dsh-screen-darwin' }[process.platform as string]
+const binary = helper === undefined ? '' : fileURLToPath(new URL(`../lib/${helper}`, import.meta.url))
+
+test('the built helper writes one JPEG record of the reduced size in its self-test', { skip: !existsSync(binary) }, () => {
+  const { status, stdout } = spawnSync(binary, ['--self-test'])
+  assert.equal(status, 0)
+  const frames: Buffer[] = []
+  new FrameReader().push(stdout, frame => frames.push(frame))
+  assert.equal(frames.length, 1)
+  // The frame header of the JPEG holds its height and width.
+  const jpeg = frames[0] as Buffer
+  const header = [0xc0, 0xc2].map(marker => jpeg.indexOf(Buffer.from([0xff, marker]))).find(at => at > 0) ?? 0
+  assert.deepEqual([jpeg.readUInt16BE(header + 7), jpeg.readUInt16BE(header + 5)], [1280, 720])
 })

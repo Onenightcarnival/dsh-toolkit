@@ -766,6 +766,7 @@ test('screen belongs to one call, survives microphone mute and releases on stop 
       framesPerMessage: 1,
       sendAudio: (pcm) => { frames.push(String(pcm.length)) },
       sendVideoFrame: (image) => { frames.push(image) },
+      endVideo: () => { frames.push('end') },
     }),
   })
   const c = h.controller
@@ -789,7 +790,8 @@ test('screen belongs to one call, survives microphone mute and releases on stop 
   await late
   send('stale')
   assert.equal(c.getSnapshot().screen, 'off')
-  assert.deepEqual(frames, ['640', 'one'])
+  assert.deepEqual(frames, ['640', 'one', 'end', 'end'])
+  assert.equal(c.getSnapshot().provider, 'gemini')
   assert.equal(stops, 2)
   c.stop()
 })

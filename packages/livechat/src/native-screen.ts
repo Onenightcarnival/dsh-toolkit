@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { chmodSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { WebSocket } from 'ws'
 
@@ -33,12 +34,19 @@ export class FrameReader {
   }
 }
 
+/** Capture helper of each desktop platform and the environment it runs with. */
+const HELPERS: Partial<Record<NodeJS.Platform, { file: string; env: readonly string[] }>> = {
+  win32: { file: './dsh-screen-win32-x64.exe', env: ['SystemRoot', 'TEMP', 'TMP'] },
+  darwin: { file: './dsh-screen-darwin', env: ['HOME', 'TMPDIR'] },
+}
+
 function launch(): ChildProcessWithoutNullStreams {
-  const executable = fileURLToPath(new URL('./dsh-screen-win32-x64.exe', import.meta.url))
-  return spawn(executable, [], {
-    shell: false, stdio: 'pipe',
-    env: { SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP },
-  })
+  const helper = HELPERS[process.platform]
+  if (helper === undefined) throw new Error('no capture helper for this platform')
+  const executable = fileURLToPath(new URL(helper.file, import.meta.url))
+  // Package archives do not keep the executable bit.
+  if (process.platform !== 'win32') chmodSync(executable, 0o755)
+  return spawn(executable, [], { shell: false, stdio: 'pipe', env: Object.fromEntries(helper.env.map(name => [name, process.env[name]])) })
 }
 
 /** One authenticated socket per picker. The helper receives no credentials or source identifiers. */

@@ -112,3 +112,72 @@ test('an unusable backend and an ended session end the call with the reason; oth
   second.emit('session.closed', { reason: 'expired' })
   assert.equal(expired.log.at(-1), 'GPT-Live · expired')
 })
+
+/** Stand-ins for the browser's video track from script; returns the pictures it was given. */
+function videoStandIns(t: TestContext): string[] {
+  const pictures: string[] = []
+  class Generator {
+    contentHint = ''
+    stopped = false
+    writable = { getWriter: () => ({ desiredSize: 1, write: async (frame: { source: string }) => { pictures.push(frame.source) } }) }
+    stop(): void { this.stopped = true }
+  }
+  for (const [key, value] of Object.entries({
+    MediaStreamTrackGenerator: Generator,
+    VideoFrame: class { source: string; constructor(picture: { source: string }) { this.source = picture.source } close(): void { /* Nothing held. */ } },
+    createImageBitmap: async (blob: Blob) => ({ source: await blob.text(), close: () => undefined }),
+  })) {
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => { Reflect.deleteProperty(globalThis, key) })
+  }
+  return pictures
+}
+
+/** Hand the call a picture of the screen; false when it takes none. */
+function share(session: GptLiveSession, picture: string): boolean {
+  const send = session.sendVideoFrame
+  send?.(btoa(picture))
+  return send !== undefined
+}
+
+test('a shared screen is a video track that lasts as long as the sharing', async (t) => {
+  const pictures = videoStandIns(t)
+  const h = harness(t)
+  assert.equal(share(h.session, 'early'), false)
+  const peer = await h.live()
+  assert.equal(peer.video.length, 0)
+  assert.equal(share(h.session, 'one'), true)
+  assert.equal(share(h.session, 'two'), true)
+  await setImmediate()
+  await setImmediate()
+  assert.equal(pictures.at(-1), 'two')
+  assert.equal(peer.video.length, 1)
+  assert.deepEqual(peer.sent.map(event => event.type), ['session.instructions.append'])
+  const track = peer.video[0] as { stopped: boolean; contentHint: string }
+  assert.equal(track.contentHint, 'detail')
+
+  h.session.endVideo()
+  h.session.endVideo()
+  assert.equal(track.stopped, true)
+  assert.deepEqual(peer.video.slice(1), [null])
+  assert.match(peer.sent.at(-1)?.content ?? '', /stopped sharing/)
+  assert.equal(peer.sent.length, 2)
+
+  // Sharing again takes a new track; hanging up releases it.
+  assert.equal(share(h.session, 'three'), true)
+  const second = peer.video.at(-1) as { stopped: boolean }
+  h.session.stop()
+  assert.equal(second.stopped, true)
+})
+
+test('a call offers no screen sharing where the browser cannot build the track or the service took no video', async (t) => {
+  const plain = harness(t)
+  await plain.live()
+  assert.equal(share(plain.session, 'one'), false)
+  videoStandIns(t)
+  const refused = harness(t)
+  const peer = await refused.live()
+  peer.videoDirection = 'inactive'
+  assert.equal(share(refused.session, 'one'), false)
+  assert.deepEqual(peer.video, [])
+})
