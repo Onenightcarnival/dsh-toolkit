@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
  * Input: package and extension builds; `--build` builds them first.
+ * `--partial` packs without the screen capture helpers of other platforms; such packages are for tests on this machine.
  * Output: dist/
  *   onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat,evolve,toolkit}-<v>.tgz
  *   dsh-browser-extension-chrome-<v>.zip (extension entries at archive root)
@@ -13,6 +14,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { missingHelpers } from '../packages/livechat/native/helpers.mjs'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const PLUGINS = ['packages/rdb', 'packages/s3', 'packages/http', 'packages/otel', 'packages/browser-bridge', 'packages/browser-workspace', 'packages/subscriptions', 'packages/config-center', 'packages/memory', 'packages/gateway', 'packages/html', 'packages/voice', 'packages/livechat', 'packages/evolve', 'packages/toolkit']
@@ -77,6 +79,21 @@ for (const dir of PLUGINS) {
 }
 if (!existsSync(join(EXTENSION_DIR, 'dist', 'manifest.json'))) {
   console.error('extensions/dsh-browser/dist missing; run `pnpm run build` first or pass --build')
+  process.exit(1)
+}
+
+// A package without a helper reports screen sharing as unavailable on that platform.
+for (const dir of ['packages/livechat', 'packages/toolkit']) {
+  const missing = missingHelpers(join(ROOT, dir, 'lib'))
+  if (missing.length === 0) continue
+  if (args.has('--partial')) {
+    console.warn(`${dir}: packed without ${missing.join(', ')}`)
+    continue
+  }
+  console.error([
+    `${dir}/lib lacks ${missing.join(', ')}.`,
+    'The preview and release workflows build complete packages. For a test on this machine run `pnpm run package:local`, or pass --partial.',
+  ].join('\n'))
   process.exit(1)
 }
 

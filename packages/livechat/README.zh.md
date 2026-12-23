@@ -262,7 +262,7 @@ OpenAI GPT-Live 使用 WebRTC 和 [Responses 委派](https://developers.openai.c
 | `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows，Visual Studio 2022 C++ x64 工具和含 C++/WinRT 的 Windows SDK |
 | `lib/dsh-screen-darwin` | `native/capture.m` | macOS，Xcode 命令行工具 |
 
-独立包与 Toolkit 的构建编译当前平台的组件。`DSH_SCREEN_BINARY` 改为指定已编译的组件，多个路径按 `PATH` 的格式分隔；发布包包含两个组件。缺少对应组件的客户端显示采集不可用。`--self-test` 使用合成画面，向标准输出写入 4 字节小端长度与 JPEG。
+在仓库根目录运行 `pnpm run build:native`，将当前平台的组件编译到 `native/bin` 并自检，该目录不入库。独立包与 Toolkit 的构建复制其中已有的组件，并列出缺少的组件。缺少对应组件的客户端显示采集不可用。预览包和正式包含两个组件。`--self-test` 使用合成画面，向标准输出写入 4 字节小端长度与 JPEG。
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

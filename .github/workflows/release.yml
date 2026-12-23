@@ -4,12 +4,14 @@
 #
 # Version: scripts/version.mjs set <tag> writes it into every package before the build,
 #          so the committed version may lag behind the tag.
-# Build:   pnpm install → typecheck → build → test → scripts/package.mjs
-# Output: GitHub Release "v<version>" with everything in dist/:
-#           onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat,evolve,toolkit}-<version>.tgz
-#           dsh-browser-extension-chrome-<version>.zip
-#           SHA256SUMS.txt
-#         A prerelease label (v0.5.1-rc.1) marks the Release as pre-release.
+# Build:   build.yml, the same steps as a preview.
+# Output:  GitHub Release "v<version>" with everything in dist/:
+#            onenightcarnival-dsh-{rdb,s3,http,otel,bridge-browser,browser-workspace,subscriptions,config-center,memory,gateway,html,voice,livechat,evolve,toolkit}-<version>.tgz
+#            dsh-browser-extension-chrome-<version>.zip
+#            SHA256SUMS.txt
+#          A prerelease label (v0.5.1-rc.1) marks the Release as pre-release.
+# npm:     the toolkit package of the Release, once the repository variable NPM_PUBLISH is "true" and npm trusts this
+#          workflow as a publisher of the package. A prerelease goes to the dist-tag "next".
 name: Release
 
 on:
@@ -18,81 +20,77 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  screen:
-    strategy:
-      matrix:
-        include:
-          - os: windows-latest
-            binary: dsh-screen-win32-x64.exe
-          - os: macos-latest
-            binary: dsh-screen-darwin
-    runs-on: ${{ matrix.os }}
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+    steps:
+      - id: tag
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - run: node packages/livechat/native/build.mjs
-      - uses: actions/upload-artifact@v4
-        with:
-          name: screen-${{ matrix.binary }}
-          path: packages/livechat/dist/native/${{ matrix.binary }}
-          if-no-files-found: error
+      actions: write
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
 
   release:
-    needs: screen
+    needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
+      # The extension is a zip itself and stays one.
+      - uses: actions/download-artifact@v8
         with:
-          run_install: false
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Take the version from the tag
-        run: node scripts/version.mjs set "${GITHUB_REF_NAME#v}"
-
-      - name: Typecheck
-        run: pnpm run typecheck
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: screen-*
+          path: dist
           merge-multiple: true
-          path: packages/livechat/dist/native
+          skip-decompress: true
 
-      - name: Build
-        env:
-          DSH_SCREEN_BINARY: ${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-win32-x64.exe:${{ github.workspace }}/packages/livechat/dist/native/dsh-screen-darwin
-        run: pnpm run build
-
-      - name: Test
-        run: pnpm run test
-
-      - name: Package
+      - name: Verify the files
         run: |
-          node scripts/package.mjs
           ls -l dist
+          cd dist && sha256sum --check SHA256SUMS.txt
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          args=(--title "$GITHUB_REF_NAME" --generate-notes)
+          args=(--title "$GITHUB_REF_NAME" --generate-notes --verify-tag)
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then
             args+=(--prerelease)
           fi
           gh release create "$GITHUB_REF_NAME" dist/* "${args[@]}"
+
+  npm:
+    needs: [version, release]
+    if: vars.NPM_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: onenightcarnival-dsh-toolkit-${{ needs.version.outputs.version }}.tgz
+          path: dist
+          skip-decompress: true
+
+      - name: Publish the toolkit
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          tag=latest
+          if [[ "$VERSION" == *-* ]]; then tag=next; fi
+          npm publish "./dist/onenightcarnival-dsh-toolkit-$VERSION.tgz" --access public --tag "$tag"

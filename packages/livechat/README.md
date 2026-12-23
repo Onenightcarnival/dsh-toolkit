@@ -262,7 +262,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows, Visual Studio 2022 C++ x64 tools and a Windows SDK with C++/WinRT |
 | `lib/dsh-screen-darwin` | `native/capture.m` | macOS, Xcode command line tools |
 
-The standalone and Toolkit builds compile the helper of the running platform. `DSH_SCREEN_BINARY` lists prebuilt helpers instead, separated as in `PATH`; the release includes both. A client whose helper is missing reports capture as unavailable. `--self-test` uses a synthetic picture and writes a four-byte little-endian length followed by a JPEG to stdout.
+`pnpm run build:native` at the repository root compiles the helper of the running platform into `native/bin`, which is not under version control, and runs its self-test. The standalone and Toolkit builds copy the helpers found there and name the missing ones. A client whose helper is missing reports capture as unavailable. Previews and releases carry both helpers. `--self-test` uses a synthetic picture and writes a four-byte little-endian length followed by a JPEG to stdout.
 
 ```sh
 pnpm --filter @onenightcarnival/dsh-livechat run build

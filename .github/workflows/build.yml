@@ -1,0 +1,117 @@
+# Builds every file of a release. The preview and release workflows call it, so both test and publish the same steps.
+#
+# Version:   the `version` input, or the next patch as <version>-dev.<run number>.
+# Artifacts: the files of dist/, one artifact each and not zipped: the plugin packages, the extension zip, SHA256SUMS.txt.
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        default: ''
+
+jobs:
+  screen:
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            binary: dsh-screen-win32-x64.exe
+          - os: macos-latest
+            binary: dsh-screen-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      # Compiles the helper and runs its self-test.
+      - run: node packages/livechat/native/build.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screen-${{ matrix.binary }}
+          path: packages/livechat/native/bin/${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  package:
+    needs: screen
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Set the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          version="${VERSION:-$(node scripts/next-version.mjs "dev.$GITHUB_RUN_NUMBER")}"
+          node scripts/version.mjs set "$version"
+          echo "### $version" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: screen-*
+          merge-multiple: true
+          path: packages/livechat/native/bin
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Test
+        run: pnpm run test
+
+      - name: Package
+        run: node scripts/package.mjs
+
+      # An upload without a zip takes a single file. The last step fails when a file of dist/ has no upload here.
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-toolkit-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-rdb-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-s3-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-http-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-otel-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-bridge-browser-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-browser-workspace-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-subscriptions-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-config-center-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-memory-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-gateway-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-html-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-voice-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-livechat-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/onenightcarnival-dsh-evolve-[0-9]*.tgz', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: 'dist/dsh-browser-extension-chrome-[0-9]*.zip', archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+      - { uses: actions/upload-artifact@v7, with: { path: dist/SHA256SUMS.txt, archive: false, if-no-files-found: error, retention-days: 14, overwrite: true } }
+
+      - name: Check the artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100
+        run: |
+          # The helpers have served their purpose; the run keeps the files of the release alone.
+          gh api "$RUN" --jq '.artifacts[] | select(.name | startswith("screen-")) | .id' |
+            while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; done
+          for attempt in 1 2 3 4 5; do
+            if diff <(ls dist | sort) <(gh api "$RUN" --jq '.artifacts[].name' | sort); then exit 0; fi
+            sleep 5
+          done
+          exit 1

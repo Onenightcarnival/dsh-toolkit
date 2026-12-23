@@ -109,7 +109,9 @@ pnpm run test
 pnpm run lint         # rule check, format rules included
 pnpm run format       # rewrite to the format rules
 pnpm run format:check # format check without rewriting
-pnpm run package      # dist/: fourteen tarballs, the extension zip, SHA256SUMS.txt
+pnpm run build:native # compile the screen capture helper of this platform and run its self-test
+pnpm run package      # dist/: every tarball, the extension zip, SHA256SUMS.txt
+pnpm run package:local # dist/local/: the integrated package for a test on this machine
 
 pnpm --filter @onenightcarnival/dsh-rdb run build      # one package
 pnpm --filter dsh-browser-extension run build:firefox
@@ -141,6 +143,19 @@ The tool is oxlint; the rule set comes from [`.oxlintrc.json` of deepseek-ai/dee
 | Indexed access | Each package's `tsconfig.json` enables `noUncheckedIndexedAccess`; index and index-signature reads include `undefined` |
 | Runtime versions | Pinned through `pnpm-workspace.yaml` overrides |
 
+### Test packages
+
+| | Local test package | Preview |
+|---|---|---|
+| Purpose | Check a change on this device | Install the same file on Windows and macOS for the validation before a release |
+| Command | `pnpm run package:local` | GitHub → Actions → Preview → Run workflow, with a branch |
+| Content | The integrated package with the screen capture helper of this platform | Every file of a release, each a download of its own, kept for 14 days |
+| Version | `<next patch>-local.<time>` | `<next patch>-dev.<run number>` |
+
+Neither creates a tag, a Release or an npm version. Downloading a preview requires a GitHub login.
+
+Each screen capture helper compiles on its own platform only. `pnpm run package` requires both and stops when one is missing; `--partial` skips the check. Sources, requirements and locations are in the [voice assistant's development notes](packages/livechat/README.md#development).
+
 ### Installation validation
 
 1. Set `DSH_HOME` to a temporary directory and run `dsh plugin --profile web add file:<tgz>`.
@@ -160,12 +175,18 @@ git push origin v<version>
 
 | Stage | Result |
 |---|---|
-| Install | Dependencies installed from the lockfile |
+| Screen capture helpers | Compiled and self-tested on Windows and macOS |
 | Version synchronization | `scripts/version.mjs set` writes the tag version into packages, extension manifests and OTel `PLUGIN_VERSION` |
-| Validation and build | Typecheck → build → test → package |
-| Release | All files in `dist/` attached to the matching GitHub Release |
+| Validation and build | Typecheck → build → test → package, then a check of the artifact list |
+| Release | All files attached to the matching GitHub Release |
+| npm | The integrated package of the Release; versions with a prerelease suffix take the dist-tag `next` |
 
-Workflow: [release.yml](.github/workflows/release.yml). Artifact versions follow the tag; `pnpm version:set <version>` synchronizes repository versions. Tags with prerelease suffixes create prereleases; browser manifests retain only the numeric version.
+Workflows: [build.yml](.github/workflows/build.yml), shared by [release.yml](.github/workflows/release.yml) and [preview.yml](.github/workflows/preview.yml). Artifact versions follow the tag; `pnpm version:set <version>` synchronizes repository versions. Tags with prerelease suffixes create prereleases; browser manifests retain only the numeric version.
+
+Publishing to npm is off by default. To enable it:
+
+1. On npm, open `@onenightcarnival/dsh-toolkit` → Settings → Trusted publishing and add GitHub Actions with the repository `Onenightcarnival/dsh-toolkit`, the workflow filename `release.yml` and `npm publish` allowed. npm requires the first publish within 2 days of adding it.
+2. In the GitHub repository, open Settings → Secrets and variables → Actions → Variables and add `NPM_PUBLISH` with the value `true`.
 
 ## License
 

@@ -12,6 +12,7 @@
   },
   "scripts": {
     "build": "pnpm -r --workspace-concurrency=1 run build",
+    "build:native": "node packages/livechat/native/build.mjs",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
     "lint": "oxlint",
@@ -19,6 +20,7 @@
     "format": "oxlint -c .oxlintrc.format.json --fix --quiet || oxlint -c .oxlintrc.format.json --fix",
     "format:check": "oxlint -c .oxlintrc.format.json",
     "package": "node scripts/package.mjs",
+    "package:local": "node scripts/package-local.mjs",
     "version:set": "node scripts/version.mjs set",
     "version:check": "node scripts/version.mjs check",
     "check:runtime": "node scripts/check-runtime.mjs",

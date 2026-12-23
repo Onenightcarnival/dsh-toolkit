@@ -109,7 +109,9 @@ pnpm run test
 pnpm run lint         # 规则检查，含格式规则
 pnpm run format       # 按格式规则改写
 pnpm run format:check # 只检查格式，不改写
-pnpm run package      # dist/：十四个 tgz、扩展 zip、SHA256SUMS.txt
+pnpm run build:native # 编译当前平台的屏幕采集组件并自检
+pnpm run package      # dist/：全部 tgz、扩展 zip、SHA256SUMS.txt
+pnpm run package:local # dist/local/：供本机测试的集成包
 
 pnpm --filter @onenightcarnival/dsh-rdb run build      # 单个包
 pnpm --filter dsh-browser-extension run build:firefox
@@ -141,6 +143,19 @@ pnpm --filter dsh-browser-extension run build:firefox
 | 下标访问 | 各包的 `tsconfig.json` 启用 `noUncheckedIndexedAccess`；下标与索引签名的读取结果包含 `undefined` |
 | 运行时版本 | `pnpm-workspace.yaml` 的 overrides 统一锁定 |
 
+### 测试包
+
+| | 本机测试包 | 预览包 |
+|---|---|---|
+| 用途 | 在当前设备上验证改动 | 在 Windows 和 macOS 上安装同一个文件，完成发版前验证 |
+| 生成 | `pnpm run package:local` | GitHub → Actions → Preview → Run workflow，选择分支 |
+| 内容 | 集成包，含当前平台的屏幕采集组件 | 与 Release 相同的全部文件，每个文件单独下载，保留 14 天 |
+| 版本 | `<下一补丁版本>-local.<时间>` | `<下一补丁版本>-dev.<运行序号>` |
+
+两种测试包都不创建 tag、Release 或 npm 版本。下载预览包需要登录 GitHub。
+
+屏幕采集组件只能在各自的平台上编译。`pnpm run package` 要求两个组件齐全，缺少时停止；`--partial` 跳过该检查。源码、编译要求与组件位置见[语音助手的开发说明](packages/livechat/README.zh.md#开发)。
+
 ### 安装验证
 
 1. 将 `DSH_HOME` 指向临时目录，执行 `dsh plugin --profile web add file:<tgz>`。
@@ -160,12 +175,18 @@ git push origin v<版本>
 
 | 阶段 | 结果 |
 |---|---|
-| 安装 | 使用锁文件安装依赖 |
+| 屏幕采集组件 | 在 Windows 和 macOS 上编译并自检 |
 | 版本同步 | `scripts/version.mjs set` 将 tag 版本写入包、扩展 manifest 与 OTel `PLUGIN_VERSION` |
-| 验证与构建 | 类型检查 → 构建 → 测试 → 打包 |
-| 发布 | `dist/` 全部文件附加到同名 GitHub Release |
+| 验证与构建 | 类型检查 → 构建 → 测试 → 打包，并核对产物清单 |
+| 发布 | 全部文件附加到同名 GitHub Release |
+| npm | 发布 Release 中的集成包；带预发布后缀的版本使用 dist-tag `next` |
 
-流程定义：[release.yml](.github/workflows/release.yml)。产物版本以 tag 为准；仓库版本通过 `pnpm version:set <版本>` 同步。带预发布后缀的 tag 标记为预发布，浏览器 manifest 仅保留数字版本。
+流程定义：[build.yml](.github/workflows/build.yml) 由 [release.yml](.github/workflows/release.yml) 和 [preview.yml](.github/workflows/preview.yml) 共用。产物版本以 tag 为准；仓库版本通过 `pnpm version:set <版本>` 同步。带预发布后缀的 tag 标记为预发布，浏览器 manifest 仅保留数字版本。
+
+npm 发布默认关闭。启用步骤：
+
+1. 在 npm 的 `@onenightcarnival/dsh-toolkit` → Settings → Trusted publishing 添加 GitHub Actions，仓库为 `Onenightcarnival/dsh-toolkit`，工作流文件名为 `release.yml`，允许 `npm publish`。npm 要求在添加后 2 天内完成首次发布。
+2. 在 GitHub 仓库的 Settings → Secrets and variables → Actions → Variables 添加 `NPM_PUBLISH`，值为 `true`。
 
 ## 许可
 

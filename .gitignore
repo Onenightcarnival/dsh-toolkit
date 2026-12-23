@@ -4,6 +4,7 @@ node_modules/
 **/dist/
 **/dist-firefox/
 **/coverage/
+packages/livechat/native/bin/
 *.tgz
 .DS_Store
 .claude/

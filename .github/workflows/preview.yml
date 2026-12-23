@@ -1,0 +1,17 @@
+# Test packages of a branch, started by hand: Actions → Preview → Run workflow.
+#
+# The run page lists the same files as a release, each as a download of its own. Nothing is released, tagged or published.
+name: Preview
+
+run-name: Preview dev.${{ github.run_number }} (${{ github.ref_name }})
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
