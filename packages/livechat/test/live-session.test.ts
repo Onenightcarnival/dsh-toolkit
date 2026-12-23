@@ -237,7 +237,7 @@ test('memory turns are handed over as context without asking for a reply', async
   assert.equal(h.session.seed([{ role: 'user', text: '[system note] record' }, { role: 'model', text: '好的。' }]), true)
   assert.deepEqual(socket.sent.slice(before), [{
     clientContent: {
-      turns: [{ role: 'user', parts: [{ text: '[system note] record' }] }, { role: 'model', parts: [{ text: '好的。' }] }],
+      turns: [{ role: 'user', parts: [{ text: '[system note] record\nYou said: 好的。' }] }],
       turnComplete: false,
     },
   }])

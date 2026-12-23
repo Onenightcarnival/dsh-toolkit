@@ -13,6 +13,10 @@ export const QWEN_MODEL = 'qwen3.8-omni-flash-realtime'
 export const LIVE_GPT_SDP_API = '/api/dsh-livechat/gpt/sdp'
 /** `POST` a WebRTC offer, and the memory of the session, for an OpenAI GPT-Live call. */
 export const LIVE_GPT_LIVE_SDP_API = '/api/dsh-livechat/gpt-live/sdp'
+/** `POST` a WebRTC offer, and the memory of the session or the name of a running call, for a Gemini Live Duplex call. */
+export const LIVE_GEMINI_DUPLEX_SDP_API = '/api/dsh-livechat/gemini-duplex/sdp'
+/** `PUT` a replacement API key into the host's configured Google credential reference. */
+export const LIVE_GEMINI_KEY_API = '/api/dsh-livechat/gemini/key'
 /** `PUT` a replacement API key into the host's configured OpenAI credential reference. */
 export const LIVE_GPT_KEY_API = '/api/dsh-livechat/gpt/key'
 export const LIVE_DOUBAO_KEY_API = '/api/dsh-livechat/doubao/key'
@@ -22,9 +26,10 @@ export const DOUBAO_MODEL = 'Doubao-Seed-Realtime-1.0'
 export const GPT_LIVE_MODEL = 'gpt-live-1.2'
 /** Backend models the settings page offers for GPT-Live delegation; the first is the default. */
 export const GPT_LIVE_BACKENDS = ['gpt-6-luna', 'gpt-6-sol', 'gpt-6.3-astra'] as const
-export type VoiceProvider = 'gemini' | 'qwen' | 'gpt' | 'gptlive' | 'doubao'
+export const GEMINI_DUPLEX_MODEL = 'gemini-live-duplex-1'
+export type VoiceProvider = 'gemini' | 'geminiduplex' | 'qwen' | 'gpt' | 'gptlive' | 'doubao'
 /** Voice providers that take the user's screen. */
-export type ScreenProvider = Extract<VoiceProvider, 'doubao' | 'gptlive'>
+export type ScreenProvider = Extract<VoiceProvider, 'doubao' | 'gptlive' | 'geminiduplex'>
 export type InteractionMode = 'turn' | 'duplex'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
@@ -114,6 +119,8 @@ export interface LiveSettings {
   readonly model: string
   /** Prebuilt voice name. */
   readonly voice: string
+  /** Prebuilt voice name of Gemini Live Duplex. */
+  readonly geminiDuplexVoice: string
   /** System instruction appended to the built-in one; empty for none. */
   readonly instructions: string
   /** A call starts with the session's earlier voice record. */
@@ -121,7 +128,7 @@ export interface LiveSettings {
 }
 
 export const DEFAULT_SETTINGS: LiveSettings = {
-  provider: 'gemini', model: 'gemini-4-live', voice: 'Kore', instructions: '',
+  provider: 'gemini', model: 'gemini-live-1', voice: 'Kore', geminiDuplexVoice: 'Fola', instructions: '',
   doubaoMode: 'duplex',
   doubaoVoice: 'zh_female_vv_jupiter_bigtts',
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
@@ -133,12 +140,17 @@ export const DEFAULT_SETTINGS: LiveSettings = {
 /** Doubao offers both modes and keeps its preference when another provider is selected; every other provider has one. */
 export function interactionMode(settings: LiveSettings): InteractionMode {
   if (settings.provider === 'doubao') return settings.doubaoMode
-  return settings.provider === 'gptlive' ? 'duplex' : 'turn'
+  return settings.provider === 'gptlive' || settings.provider === 'geminiduplex' ? 'duplex' : 'turn'
+}
+
+/** Whether calls of a provider carry audio over WebRTC media tracks instead of PCM frames. */
+export function overWebRtc(provider: VoiceProvider): boolean {
+  return provider === 'gpt' || provider === 'gptlive' || provider === 'geminiduplex'
 }
 
 /** Whether calls of a provider take the user's screen. */
 export function takesScreen(provider: VoiceProvider): provider is ScreenProvider {
-  return provider === 'doubao' || provider === 'gptlive'
+  return provider === 'doubao' || provider === 'gptlive' || provider === 'geminiduplex'
 }
 
 /** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */
@@ -168,9 +180,12 @@ export function memoryInput(value: unknown): MemoryTurn[] {
   return valid.length === turns.length && valid.reduce((total, turn) => total + turn.text.length, 0) <= MAX_MEMORY_TEXT ? valid : []
 }
 
-export interface GptAnswer {
+/** The answer to a WebRTC offer. */
+export interface SdpAnswer {
   readonly ok: true
   readonly sdp: string
+  /** Name of the session, for a later connection to the same call. */
+  readonly call?: string
 }
 
 export interface LiveStatus {

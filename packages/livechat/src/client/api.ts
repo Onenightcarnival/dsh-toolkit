@@ -1,18 +1,21 @@
 import {
-  LIVE_DOUBAO_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
+  LIVE_DOUBAO_KEY_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_SETTINGS_API, LIVE_STATUS_API, LIVE_TOKEN_API,
   LIVE_TRANSCRIPT_API, LIVE_WORK_API,
-  type GptAnswer, type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type MemoryTurn, type RecordEntry, type VoiceProvider, type WorkCommand, type WorkOrigin,
+  type LiveFailure, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse, type MemoryTurn, type RecordEntry, type SdpAnswer, type VoiceProvider, type WorkCommand, type WorkOrigin,
 } from '../protocol.ts'
+
+/** Route that exchanges the SDP offer, by provider. */
+const SDP_ROUTES = { gpt: LIVE_GPT_SDP_API, gptlive: LIVE_GPT_LIVE_SDP_API, geminiduplex: LIVE_GEMINI_DUPLEX_SDP_API } as const
+/** Providers whose calls run over WebRTC. */
+export type WebRtcProvider = keyof typeof SDP_ROUTES
 
 export interface LiveApi {
   status(): Promise<LiveStatus>
   token(): Promise<LiveToken>
-  saveKey(provider: Exclude<VoiceProvider, 'gemini'>, key: string): Promise<void>
-  /** The SDP answer of an OpenAI Realtime call. */
-  gptAnswer(this: void, sdp: string, signal: AbortSignal): Promise<string>
-  /** The SDP answer of an OpenAI GPT-Live call that opens with `memory`. */
-  gptLiveAnswer(this: void, sdp: string, signal: AbortSignal, memory: readonly MemoryTurn[]): Promise<string>
+  saveKey(provider: VoiceProvider, key: string): Promise<void>
+  /** The SDP answer of a WebRTC call that opens with `memory`, or of the running call `call`. */
+  answer(provider: WebRtcProvider, sdp: string, signal: AbortSignal, memory: readonly MemoryTurn[], call?: string): Promise<SdpAnswer>
   saveSettings(patch: Partial<LiveSettings>): Promise<LiveSettings>
   transcript(session: string): Promise<readonly RecordEntry[]>
   clearTranscript(session: string): Promise<void>
@@ -40,17 +43,12 @@ export const liveApi: LiveApi = {
   status: async () => await request<LiveStatus>(LIVE_STATUS_API),
   token: async () => await request<LiveToken>(LIVE_TOKEN_API, { method: 'POST' }),
   saveKey: async (provider, key) => {
-    const routes = { doubao: LIVE_DOUBAO_KEY_API, qwen: LIVE_QWEN_KEY_API, gpt: LIVE_GPT_KEY_API, gptlive: LIVE_GPT_KEY_API }
+    const routes = { doubao: LIVE_DOUBAO_KEY_API, qwen: LIVE_QWEN_KEY_API, gpt: LIVE_GPT_KEY_API, gptlive: LIVE_GPT_KEY_API, gemini: LIVE_GEMINI_KEY_API, geminiduplex: LIVE_GEMINI_KEY_API }
     await request<{ ok: true }>(routes[provider], { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ key }) })
   },
-  gptAnswer: async (sdp, signal) => {
-    const body = await request<GptAnswer>(LIVE_GPT_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp }), signal })
-    return body.sdp
-  },
-  gptLiveAnswer: async (sdp, signal, memory) => {
-    const body = await request<GptAnswer>(LIVE_GPT_LIVE_SDP_API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp, memory }), signal })
-    return body.sdp
-  },
+  answer: async (provider, sdp, signal, memory, call) => await request<SdpAnswer>(
+    SDP_ROUTES[provider], { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ sdp, memory, call }), signal },
+  ),
   saveSettings: async (patch) => {
     const body = await request<LiveSettingsResponse>(LIVE_SETTINGS_API, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(patch) })
     return body.settings

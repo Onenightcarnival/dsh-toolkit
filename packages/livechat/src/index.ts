@@ -14,13 +14,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import { DOUBAO_URL, doubaoSetup } from './doubao.ts'
 import { createToken, GeminiError, setupMessage, socketURL } from './gemini.ts'
+import { duplexAnswer, duplexSession } from './gemini-duplex.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, takesScreen,
-  type GptAnswer, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
-  type LiveToken, type LiveTranscriptResponse, type LiveWorkResponse,
+  type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type LiveToken, type SdpAnswer, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
 import { qwenSetup, qwenSocketURL } from './qwen.ts'
 import { relayError, relayRealtime } from './realtime-relay.ts'
@@ -67,7 +68,9 @@ export interface Config {
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
   dataDir?: string
-  /** Initial live model. Default `gemini-4-live`. */
+  /** Initial Gemini Live Duplex voice. Default `Fola`. */
+  geminiDuplexVoice?: string
+  /** Initial live model. Default `gemini-live-1`. */
   model?: string
   /** Initial prebuilt voice. Default `Kore`. */
   voice?: string
@@ -162,6 +165,7 @@ function initialSettings(config: Config | undefined): LiveSettings {
       gptLiveBackend: config?.gptLiveBackend,
       gptLiveVoice: config?.gptLiveVoice,
       model: config?.model,
+      geminiDuplexVoice: config?.geminiDuplexVoice,
       voice: config?.voice,
       instructions: config?.instructions,
       restoreMemory: config?.restoreMemory,
@@ -284,6 +288,7 @@ function applyImpl(ctx: Context, config?: Config): void {
     const [gemini, qwen, gpt, doubao] = await Promise.all([resolveKey(credentials), resolveKey(qwenCredentials), resolveKey(gptCredentials), resolveKey(doubaoCredentials)])
     const providers = {
       gemini: { configured: gemini !== undefined, credentials },
+      geminiduplex: { configured: gemini !== undefined, credentials },
       qwen: { configured: qwen !== undefined, credentials: qwenCredentials },
       doubao: { configured: doubao !== undefined, credentials: doubaoCredentials },
       gpt: { configured: gpt !== undefined, credentials: gptCredentials },
@@ -324,6 +329,7 @@ function applyImpl(ctx: Context, config?: Config): void {
       return { ok: true }
     })
   }
+  keyRoute(LIVE_GEMINI_KEY_API, 'gemini key', credentials[0] ?? DEFAULT_CREDENTIALS[0], 'Google')
   keyRoute(LIVE_QWEN_KEY_API, 'qwen key', qwenCredential, 'Bailian')
   keyRoute(LIVE_DOUBAO_KEY_API, 'doubao key', doubaoCredential, 'Volcengine Speech')
   keyRoute(LIVE_GPT_KEY_API, 'gpt key', gptCredential, 'OpenAI')
@@ -374,27 +380,29 @@ function applyImpl(ctx: Context, config?: Config): void {
     else browser.close(1000, 'unavailable')
   })
 
-  /** A route that exchanges the browser's SDP offer for the answer of an OpenAI call. */
+  /** A route that exchanges the browser's SDP offer for the answer of a call. */
   const sdpRoute = (
-    path: string, provider: 'gpt' | 'gptlive', label: string,
-    answer: (settings: LiveSettings, key: string, offer: string, body: Record<string, unknown>) => Promise<string>,
+    path: string, provider: LiveSettings['provider'], label: string, references: readonly string[],
+    answer: (settings: LiveSettings, key: string, offer: string, body: Record<string, unknown>) => Promise<{ sdp: string; call?: string }>,
   ): void => {
-    route(path, `${provider} sdp`, async (req): Promise<GptAnswer> => {
+    route(path, `${provider} sdp`, async (req): Promise<SdpAnswer> => {
       guard(req, 'POST')
       const settings = store.get()
       if (settings.provider !== provider) throw new RouteError(409, 'invalid', `${label} is not selected`)
       const body = await readJsonBody(req, MAX_MEMORY_BODY_BYTES)
       const offer = body?.sdp
       if (body === null || typeof offer !== 'string' || !offer.startsWith('v=0')) throw new RouteError(400, 'invalid', 'invalid SDP offer')
-      const key = await resolveKey(gptCredentials)
-      if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${gptCredentials.join(' / ')} is not set`)
-      return { ok: true, sdp: await answer(settings, key, offer, body) }
+      const key = await resolveKey(references)
+      if (key === undefined) throw new RouteError(503, 'unconfigured', `credential ${references.join(' / ')} is not set`)
+      return { ok: true, ...await answer(settings, key, offer, body) }
     })
   }
-  sdpRoute(LIVE_GPT_SDP_API, 'gpt', 'OpenAI Realtime', async (settings, key, offer) =>
-    await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer))
-  sdpRoute(LIVE_GPT_LIVE_SDP_API, 'gptlive', 'OpenAI GPT-Live', async (settings, key, offer, body) =>
-    await gptLiveAnswer(fetch, openaiBaseURL, key, gptLiveSession(settings, tasksAvailable(), memoryInput(body.memory)), offer))
+  sdpRoute(LIVE_GPT_SDP_API, 'gpt', 'OpenAI Realtime', gptCredentials, async (settings, key, offer) =>
+    ({ sdp: await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer) }))
+  sdpRoute(LIVE_GPT_LIVE_SDP_API, 'gptlive', 'OpenAI GPT-Live', gptCredentials, async (settings, key, offer, body) =>
+    ({ sdp: await gptLiveAnswer(fetch, openaiBaseURL, key, gptLiveSession(settings, tasksAvailable(), memoryInput(body.memory)), offer) }))
+  sdpRoute(LIVE_GEMINI_DUPLEX_SDP_API, 'geminiduplex', 'Gemini Live Duplex', credentials, async (settings, key, offer, body) =>
+    await duplexAnswer(fetch, baseURL, key, typeof body.call === 'string' ? body.call : duplexSession(settings, tasksAvailable(), memoryInput(body.memory)), offer))
 
   route(LIVE_WORK_API, 'work', async (req): Promise<LiveWorkResponse> => {
     guard(req, 'GET', 'POST')

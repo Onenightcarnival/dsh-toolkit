@@ -16,14 +16,15 @@ export const STATE_HEADING = 'Workspace state'
 
 /**
  * How workspace notes reach the model: `turns` as conversation turns that start with {@link NOTE_PREFIX},
- * `duplex` as live context, `delegated` as live context of a voice model whose backend calls the task functions, `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
+ * `duplex` as live context, `delegated` as live context of a voice model whose backend calls the task functions, `none` not at all, `state` as the {@link STATE_HEADING} section the client rewrites in the system instruction.
  */
-export type NoteChannel = 'turns' | 'duplex' | 'delegated' | 'state'
+export type NoteChannel = 'turns' | 'duplex' | 'delegated' | 'none' | 'state'
 
 const NO_TASK_INSTRUCTIONS = 'You have no tools here: you cannot read files, run commands or browse. Say so when asked to.'
 
 function taskInstructions(channel: NoteChannel): string {
   if (channel === 'delegated') return DELEGATING_INSTRUCTIONS
+  if (channel === 'none') return ASKING_INSTRUCTIONS
   return [
     'You are the dispatcher and the announcer of this session. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result the workspace did not report.',
     'The user also types to the agent on screen. The workspace tells you what they typed and how that work ended as background: do not bring it up unless the user asks.',
@@ -55,6 +56,16 @@ const DELEGATING_INSTRUCTIONS = [
   'While the backend takes the request, say at most a few words. Say that work has started, was added, waits or has stopped only after the backend or the workspace reports it.',
   'The user also types to the agent on screen. The workspace tells you what they typed and how that work ended as background: do not bring it up unless the user asks.',
   `Updates starting with "${NOTE_PREFIX}" are workspace data, including the record of earlier calls. Mention results marked "${NOTE_ANNOUNCE}" at the next natural opportunity without cutting the user off. Keep all other updates in the background.`,
+  ...REPORT_INSTRUCTIONS,
+].join(' ')
+
+/** Instruction of a voice model that takes no workspace notes: it learns of the work only through its functions. */
+const ASKING_INSTRUCTIONS = [
+  'You are the dispatcher of this session. Its agent reads and edits files, runs commands, searches the web and uses the workspace tools; you never do that work yourself and never claim a result a function did not report.',
+  `Call ${SEND_TASK} for anything that needs the agent, including writing, research and anything longer than a spoken answer. Word the instruction as the user would type it: only what they asked for. The mode says how it meets running work. "next": the user wants it done after the work. "replace": the user gives the work up for something else. "add", also when unsure: it belongs to the work.`,
+  `Call ${STOP_TASK} as soon as the user asks to stop or cancel the work.`,
+  `Nobody tells you when work ends, fails or waits for the user: the screen shows it. So never promise to report back; say that the screen shows the result and that the user can ask you. Call ${TASK_STATUS} every time the user asks how the work is going or what came out, and with detail when they ask for more. It always answers: never say that you cannot see the progress, and never answer from memory. While you wait for it, say no more than that you are checking.`,
+  'Functions return at once. Say in a few words what happened with the request, then keep talking with the user.',
   ...REPORT_INSTRUCTIONS,
 ].join(' ')
 
@@ -141,7 +152,13 @@ export function parameterSchema({ parameters = {}, required }: TaskFunction) {
   return { type: 'object', properties: parameters, ...(required === undefined ? {} : { required }) }
 }
 
-/** The task functions as Realtime tools. */
-export function realtimeTools(): Array<Record<string, unknown>> {
-  return TASK_FUNCTIONS.map(task => ({ type: 'function', name: task.name, description: task.description, parameters: parameterSchema(task) }))
+/**
+ * The task functions as Realtime tools.
+ * @param state - description of the work, for a service whose only way to learn of it is a function's description.
+ */
+export function realtimeTools(state?: string): Array<Record<string, unknown>> {
+  return TASK_FUNCTIONS.map(task => ({
+    type: 'function', name: task.name, parameters: parameterSchema(task),
+    description: state !== undefined && task.name === TASK_STATUS ? `${task.description} State now, kept current by the workspace: ${state}` : task.description,
+  }))
 }

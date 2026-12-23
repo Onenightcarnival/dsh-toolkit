@@ -53,7 +53,7 @@ test('socketURL switches the scheme and carries the token', () => {
 test('setupMessage asks for audio, both transcripts, compression and resumption', () => {
   const { setup } = setupMessage({ ...DEFAULTS, voice: 'Puck', instructions: '说中文。' }, false) as { setup: Record<string, unknown> }
   assert.equal('tools' in setup, false)
-  assert.equal(setup.model, 'models/gemini-4-live')
+  assert.equal(setup.model, 'models/gemini-live-1')
   assert.deepEqual(setup.generationConfig, {
     responseModalities: ['AUDIO'],
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Puck' } } },
@@ -328,4 +328,54 @@ test('the memory of a call request is taken whole or not at all', () => {
   for (const bad of [undefined, 'x', [{ role: 'system', text: 'x' }], [{ role: 'user', text: '' }], [null], [{ role: 'user', text: 'x'.repeat(20_000) }], Array.from({ length: 200 }, () => turns[0])]) {
     assert.deepEqual(memoryInput(bad), [])
   }
+})
+
+test('the earlier Gemini default gives way to Gemini Live 1; any other model stays', () => {
+  assert.equal(normalizeSettings({ model: 'gemini-4-live' }, DEFAULTS).model, 'gemini-live-1')
+  assert.equal(normalizeSettings({ model: 'models/gemini-4-live' }, DEFAULTS).model, 'gemini-live-1')
+  assert.equal(normalizeSettings({ model: 'gemini-3.8-live' }, DEFAULTS).model, 'gemini-3.8-live')
+})
+
+test('a Duplex session holds the functions, asks for the state of the work and is seeded silently', async () => {
+  const { duplexSession } = await import('../src/gemini-duplex.ts')
+  const settings = normalizeSettings({ provider: 'geminiduplex', instructions: '说中文。' }, DEFAULTS)
+  assert.equal(interactionMode(settings), 'duplex')
+  const { system_instruction: instruction, tools, ...session } = duplexSession(settings, true, [{ role: 'note', text: 'record' }, { role: 'model', text: '在。' }]) as { system_instruction: string; tools: Array<{ name: string }> }
+  assert.deepEqual(session, {
+    model: 'gemini-live-duplex-1', store: false,
+    generation_config: { thinking_level: 'low', speech_config: [{ voice: 'Fola' }] },
+    input_mode: 'silent',
+    input: [
+      { type: 'user_input', content: [{ type: 'text', text: 'record' }] },
+      { type: 'model_output', content: [{ type: 'text', text: '在。' }] },
+    ],
+  })
+  assert.deepEqual(tools.map(tool => tool.name), ['send_task', 'stop_task', 'task_status'])
+  assert.match(instruction, /Call task_status every time/)
+  assert.doesNotMatch(instruction, /\[system note\]/)
+  assert.ok(instruction.includes('\n\n说中文。'))
+  const plain = duplexSession(settings, false)
+  assert.equal('tools' in plain || 'input' in plain, false)
+})
+
+test('the Duplex exchange creates a session, or takes up a named one, and keeps the key out of errors', async () => {
+  const { duplexAnswer } = await import('../src/gemini-duplex.ts')
+  const requests: string[] = []
+  const exchange: typeof fetch = async (input, init) => {
+    const url = input as string
+    assert.equal(new Headers(init?.headers).get('x-goog-api-key'), 'test-secret')
+    requests.push(`${url.slice('https://api.example.test/v1beta/'.length)} ${init?.body as string}`)
+    return url.endsWith(':webrtc') ? Response.json({ answer_sdp: 'v=0\no=answer\n' }) : Response.json({ id: 'int_1' })
+  }
+  const base = 'https://api.example.test'
+  assert.deepEqual(await duplexAnswer(exchange, base, 'test-secret', { model: 'm' }, 'v=0 offer'), { sdp: 'v=0\r\no=answer\r\n', call: 'int_1' })
+  assert.deepEqual(await duplexAnswer(exchange, base, 'test-secret', 'int_1', 'v=0 again'), { sdp: 'v=0\r\no=answer\r\n', call: 'int_1' })
+  assert.deepEqual(requests, ['interactions {"model":"m"}', 'interactions/int_1:webrtc {"offer_sdp":"v=0 offer"}', 'interactions/int_1:webrtc {"offer_sdp":"v=0 again"}'])
+  await assert.rejects(duplexAnswer(async () => assert.fail('no request'), base, 'k', '../models', 'v=0'), /invalid session name/)
+  await assert.rejects(duplexAnswer(async () => Response.json({ error: { message: 'bad key test-secret' } }, { status: 400 }), base, 'test-secret', {}, 'v=0'), (error: unknown) => {
+    assert.ok(error instanceof GeminiError)
+    assert.equal(error.message, 'HTTP 400: bad key [redacted]')
+    return true
+  })
+  await assert.rejects(duplexAnswer(async () => { throw new TypeError('fetch failed') }, base, 'k', {}, 'v=0'), /could not reach api\.example\.test/)
 })

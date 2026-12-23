@@ -1,7 +1,7 @@
 /** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, DOUBAO_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, interactionMode, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
+import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, interactionMode, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -11,7 +11,7 @@ export interface LiveSettingsPageProps {
 }
 
 const VOICE_FIELDS = {
-  gemini: 'voice', qwen: 'qwenVoice', gpt: 'gptVoice', gptlive: 'gptLiveVoice', doubao: 'doubaoVoice',
+  gemini: 'voice', geminiduplex: 'geminiDuplexVoice', qwen: 'qwenVoice', gpt: 'gptVoice', gptlive: 'gptLiveVoice', doubao: 'doubaoVoice',
 } as const satisfies Record<VoiceProvider, keyof LiveSettings>
 
 function message(error: unknown): string {
@@ -58,7 +58,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
     setSaving(true)
     let keySaved = false
     try {
-      if (provider !== 'gemini' && newKey.trim()) {
+      if (newKey.trim()) {
         await api.saveKey(provider, newKey.trim())
         keySaved = true
         setNewKey('')
@@ -84,10 +84,9 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const qwen = draft.provider === 'qwen'
   const mode = interactionMode(draft)
   const { provider } = draft
-  const keyed = provider !== 'gemini'
   const key = status.providers[provider]
   const modelField = provider === 'gpt' ? 'gptModel' : 'model'
-  const fixedModel = { gemini: undefined, gpt: undefined, gptlive: GPT_LIVE_MODEL, qwen: QWEN_MODEL, doubao: DOUBAO_MODEL }[provider]
+  const fixedModel = { gemini: undefined, geminiduplex: GEMINI_DUPLEX_MODEL, gpt: undefined, gptlive: GPT_LIVE_MODEL, qwen: QWEN_MODEL, doubao: DOUBAO_MODEL }[provider]
   const model = fixedModel ?? draft[modelField]
   const voiceField = VOICE_FIELDS[provider]
   const voice = draft[voiceField]
@@ -101,6 +100,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <label htmlFor={providerId}>{t('settings.provider')}</label>
           <select id={providerId} value={draft.provider} onChange={(event) => { setNewKey(''); edit({ provider: event.target.value as VoiceProvider }) }}>
             <option value="gemini">Google Gemini Live</option>
+            <option value="geminiduplex">Google Gemini Live Duplex</option>
             <option value="doubao">{t('settings.doubao')}</option>
             <option value="qwen">{t('settings.qwen')}</option>
             <option value="gpt">OpenAI GPT Realtime</option>
@@ -114,7 +114,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
             {(provider === 'doubao' || mode === 'duplex') && <option value="duplex">{t('settings.mode.duplex')}</option>}
             {(provider === 'doubao' || mode === 'turn') && <option value="turn">{t('settings.mode.turn')}</option>}
           </select>
-          <span id={`${modeId}-hint`} className="dsh-livechat-settings-hint">{t(provider === 'gptlive' ? 'settings.gptlive.mode.hint' : `settings.mode.${mode}.hint`)}</span>
+          <span id={`${modeId}-hint`} className="dsh-livechat-settings-hint">{t(provider === 'gptlive' || provider === 'geminiduplex' ? `settings.${provider}.mode.hint` : `settings.mode.${mode}.hint`)}</span>
         </div>
         {qwen && <>
           <div className="dsh-livechat-settings-row">
@@ -130,11 +130,11 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           </div>
         </>}
         <div className="dsh-livechat-settings-row">
-          {keyed ? <label htmlFor={keyId}>{t(`settings.${provider}.key`)}</label> : <span>{t('settings.key')}</span>}
-          {keyed && <input id={keyId} type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
+          <label htmlFor={keyId}>{t(`settings.${provider}.key`)}</label>
+          <input id={keyId} type="password" autoComplete="new-password" spellCheck={false} maxLength={4096}
             value={newKey} aria-describedby={`${keyId}-hint`}
-            onChange={(event) => { setNewKey(event.target.value); setNote(undefined) }} />}
-          {keyed && <span id={`${keyId}-hint`} className="dsh-livechat-settings-hint">{t('settings.key.hint', { ref: key.credentials.join(' / ') })}</span>}
+            onChange={(event) => { setNewKey(event.target.value); setNote(undefined) }} />
+          <span id={`${keyId}-hint`} className="dsh-livechat-settings-hint">{t('settings.key.hint', { ref: key.credentials[0] ?? '' })}</span>
           {provider === 'doubao' && <span className="dsh-livechat-settings-hint">
             <a href="https://console.volcengine.com/speech/new/setting/activate" target="_blank" rel="noreferrer">{t('settings.doubao.activation')}</a>
             {' · '}
@@ -162,7 +162,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <label htmlFor={voiceId}>{t('settings.voice')}</label>
           <input id={voiceId} value={voice} spellCheck={false} onChange={(event) => { edit({ [voiceField]: event.target.value.trim() }) }} />
           <span className="dsh-livechat-settings-hint">
-            {keyed ? t(`settings.${provider}.voice.hint`, { voice: DEFAULT_SETTINGS[voiceField] }) : t('settings.voice.hint')}
+            {t(`settings.${provider}.voice.hint`, { voice: DEFAULT_SETTINGS[voiceField] })}
           </span>
         </div>
         <div className="dsh-livechat-settings-row" data-top="true">

@@ -13,7 +13,7 @@
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
   MAX_WORK_WAIT_MS, SEND_TASK, STOP_TASK, TASK_STATUS,
-  interactionMode, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
+  interactionMode, overWebRtc, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
   type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
 import { sendMode } from '../instructions.ts'
@@ -316,10 +316,9 @@ export class LiveController implements Observable<LiveCallState> {
     // The record is the model's memory: it is read before the call opens.
     await this.load(sessionId)
     if (run !== this.run) return
-    // OpenAI calls carry audio over WebRTC media tracks.
     const { provider } = status.settings
     this.publish({ provider })
-    if (provider !== 'gpt' && provider !== 'gptlive' && !await this.startPcmAudio(run)) return
+    if (!overWebRtc(provider) && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
       onSpeaking: (speaking) => {
@@ -688,7 +687,7 @@ export class LiveController implements Observable<LiveCallState> {
 
   private publish(patch: Partial<LiveCallState>): void {
     const next = { ...this.state, ...patch }
-    if (next.phase !== 'live') delete next.screen
+    if (next.phase !== 'live' && next.phase !== 'reconnecting') delete next.screen
     if (next.sessionId === undefined) {
       delete (next as { sessionId?: string }).sessionId
       delete (next as { provider?: VoiceProvider }).provider
@@ -707,7 +706,8 @@ export class LiveController implements Observable<LiveCallState> {
     if (state === 'live' && this.session?.sendVideoFrame) {
       this.publish({ phase: state, screen: this.state.screen ?? (this.deps.createScreen ? 'off' : 'unavailable') })
     } else {
-      this.stopSharing()
+      // A call that moves to another connection keeps the shared screen.
+      if (state !== 'reconnecting') this.stopSharing()
       this.publish({ phase: state })
     }
     const { sessionId } = this.state

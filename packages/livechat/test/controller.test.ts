@@ -16,6 +16,7 @@ const STATUS: LiveStatus = {
     doubao: { configured: false, credentials: ['VOLCENGINE_SPEECH_API_KEY'] },
     gpt: { configured: false, credentials: ['OPENAI_API_KEY'] },
     gptlive: { configured: false, credentials: ['OPENAI_API_KEY'] },
+    geminiduplex: { configured: true, credentials: ['GOOGLE_API_KEY'] },
   },
   tasks: true,
   settings: DEFAULT_SETTINGS,
@@ -794,6 +795,31 @@ test('screen belongs to one call, survives microphone mute and releases on stop 
   assert.equal(c.getSnapshot().provider, 'gemini')
   assert.equal(stops, 2)
   c.stop()
+})
+
+test('a call that reconnects keeps the shared screen and sends no picture meanwhile', async () => {
+  let send!: (image: string) => void
+  let events: Events | undefined
+  const frames: string[] = []
+  const h = harness({
+    createScreen: () => ({ start: async (frame) => { send = frame }, stop: () => { frames.push('stopped') } }),
+    createSession: (next) => {
+      events = next
+      return { start: () => next.onState('live'), stop: () => undefined, sendVideoFrame: (image) => { frames.push(image) } }
+    },
+  })
+  await h.controller.start('s1')
+  await h.controller.shareScreen()
+  send('one')
+  events?.onState('reconnecting')
+  send('lost')
+  assert.equal(h.controller.getSnapshot().screen, 'sharing')
+  events?.onState('live')
+  send('two')
+  assert.equal(h.controller.getSnapshot().screen, 'sharing')
+  assert.deepEqual(frames, ['one', 'two'])
+  h.controller.stop()
+  assert.deepEqual(frames, ['one', 'two', 'stopped'])
 })
 
 test('screen denial leaves the call running and never starts another capture automatically', async () => {

@@ -1,14 +1,20 @@
 /**
- * A call to an OpenAI voice model over WebRTC, shared by the Realtime and the GPT-Live session. RTP carries audio and the
+ * A call to a voice model over WebRTC, shared by the OpenAI and the Gemini Duplex sessions. RTP carries audio and the
  * data channel carries events. The session is configured on the host when the SDP offer is exchanged.
  */
 import type { LiveFunctionCall } from '../protocol.ts'
 import type { MemoryTurn } from './notes.ts'
-import type { SessionEvents, SessionLike, SessionNote } from './controller.ts'
+import type { SessionEvents, SessionLike } from './controller.ts'
+
+/** An SDP answer, with the name of the session when a later connection can take it up again. */
+export interface Answer {
+  readonly sdp: string
+  readonly call?: string
+}
 
 export interface WebRtcDeps {
-  /** Exchange the SDP offer for the answer of a configured session. */
-  answer(sdp: string, signal: AbortSignal, memory: readonly MemoryTurn[]): Promise<string>
+  /** Exchange the SDP offer for the answer of a configured session, or of the session `call` names. */
+  answer(sdp: string, signal: AbortSignal, memory: readonly MemoryTurn[], call: string | undefined): Promise<Answer>
   /** Whether calls connect over TCP candidates only. */
   tcpOnly(): boolean
   /** Keep connecting over TCP candidates only. */
@@ -67,18 +73,25 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
   readonly separateNotes = true
   /** Service name that heads the reason of a failure. */
   protected abstract readonly service: string
-  /** Event that tells that the session exists. */
-  protected abstract readonly startedEvent: string
+  /** Event that tells that the session exists; undefined when an open data channel does. */
+  protected abstract readonly startedEvent: string | undefined
+  protected readonly channelLabel: string = 'oai-events'
   protected readonly abort = new AbortController()
   protected audio?: HTMLAudioElement
   /** The session accepts commands. */
   protected started = false
   /** Earlier conversation turns the session opens with. */
   protected memory: readonly MemoryTurn[] = []
+  /** The service's latest complaint; the reason when it ends the call next. */
+  protected complaint?: string
+  private call?: string
   private peer?: RTCPeerConnection
   private stream?: MediaStream
   private sender?: RTCRtpSender
+  /** Event channel commands go to: the one that opened last. */
   private channel?: RTCDataChannel
+  /** Event channels of the current connection that have not closed. */
+  private channels = new Set<RTCDataChannel>()
   private muted = false
   private cancelTimeout?: () => void
   private cancelFallback?: () => void
@@ -87,8 +100,10 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
   constructor(protected readonly events: SessionEvents, protected readonly deps: WebRtcDeps) {}
 
   abstract respond(call: LiveFunctionCall, response: Record<string, unknown>): void
-  abstract note(note: SessionNote): boolean
   abstract seed(turns: readonly MemoryTurn[]): boolean
+  /** The events of one message of the data channel; throws on a malformed one. */
+  protected decode(text: string): readonly Event[] { return [JSON.parse(text) as Event] }
+
   /** Handle an event of the running session. */
   protected abstract receive(event: Event): void
   /** The call ended: cancel what the session waits for. */
@@ -117,6 +132,22 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
   /** Add what the session needs besides audio to a connection before its offer is made. */
   protected prepare(_peer: RTCPeerConnection): void { /* Audio alone by default. */ }
 
+  /** Take up the running session on a new connection; the microphone stays open. */
+  protected reconnect(): void {
+    const { peer } = this
+    this.peer = undefined
+    this.started = false
+    peer?.close()
+    this.events.onState('reconnecting')
+    this.awaitConnection()
+    void this.dial(this.deps.tcpOnly()).catch((error: unknown) => { this.close(detail(error)) })
+  }
+
+  private awaitConnection(): void {
+    this.cancelTimeout?.()
+    this.cancelTimeout = this.deps.later(CONNECT_TIMEOUT_MS, () => { this.close('WebRTC connection timed out') })
+  }
+
   /** Let go of the connection of an ended call. */
   protected release(peer: RTCPeerConnection): void { peer.close() }
 
@@ -135,7 +166,7 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
     this.stream = stream
     this.setMuted(this.muted)
     this.audio = new Audio()
-    this.cancelTimeout = this.deps.later(CONNECT_TIMEOUT_MS, () => { this.close('WebRTC connection timed out') })
+    this.awaitConnection()
     await this.dial(this.deps.tcpOnly())
   }
 
@@ -147,7 +178,6 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
     const { signal } = this.abort
     const peer = this.peer = new RTCPeerConnection()
     this.started = false
-    this.channel = undefined
     this.sender = peer.addTransceiver('audio', { direction: 'sendrecv' }).sender
     peer.ontrack = ({ track }) => {
       if (signal.aborted || peer !== this.peer || track.kind !== 'audio' || this.audio === undefined) return
@@ -162,12 +192,17 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
       else if (peer.connectionState === 'disconnected') this.cancelRecovery = this.deps.later(RECOVERY_MS, () => { this.close('WebRTC disconnected') })
     }
     this.prepare(peer)
-    this.bind(peer, peer.createDataChannel('oai-events'))
+    this.channels = new Set()
+    this.channel = undefined
+    // A service may answer on an event channel of its own.
+    peer.ondatachannel = ({ channel }) => { if (peer === this.peer && channel.label === this.channelLabel) this.bind(peer, channel) }
+    this.bind(peer, peer.createDataChannel(this.channelLabel))
     await peer.setLocalDescription(await peer.createOffer())
     signal.throwIfAborted()
     const offer = peer.localDescription?.sdp
     if (!offer) throw new Error('missing local SDP offer')
-    const answer = await this.deps.answer(offer, signal, this.memory)
+    const { sdp: answer, call } = await this.deps.answer(offer, signal, this.memory, this.call)
+    this.call = call
     signal.throwIfAborted()
     const overTcp = tcpCandidates(answer)
     await peer.setRemoteDescription({ type: 'answer', sdp: tcp && overTcp !== undefined ? overTcp : answer })
@@ -182,20 +217,35 @@ export abstract class WebRtcCall<Event extends ServiceEvent> implements SessionL
   }
 
   private bind(peer: RTCPeerConnection, channel: RTCDataChannel): void {
-    channel.onclose = () => { if (peer === this.peer && this.started) this.close('WebRTC event channel closed') }
-    channel.onmessage = ({ data }) => {
-      if (this.abort.signal.aborted || peer !== this.peer || typeof data !== 'string') return
-      let event: Event
-      try { event = JSON.parse(data) as Event } catch { return }
-      if (event.type === this.startedEvent) {
-        if (this.started) return
-        this.channel = channel
-        this.started = true
-        void this.begin().catch((error: unknown) => { this.close(detail(error)) })
-      } else if (event.type === 'error' && !this.started) {
-        this.close(this.failure(event.error))
-      } else if (this.started) {
-        this.receive(event)
+    const { channels } = this
+    channels.add(channel)
+    channel.onclose = () => {
+      channels.delete(channel)
+      if (this.channel === channel) this.channel = [...channels].find(other => other.readyState === 'open')
+      if (peer === this.peer && this.started && this.channel === undefined) this.close(this.complaint ?? 'WebRTC event channel closed')
+    }
+    channel.binaryType = 'arraybuffer'
+    const current = (): boolean => !this.abort.signal.aborted && peer === this.peer
+    const begin = (): void => {
+      if (this.started) return
+      this.started = true
+      void this.begin().catch((error: unknown) => { this.close(detail(error)) })
+    }
+    const opened = (): void => {
+      if (!current()) return
+      this.channel = channel
+      if (this.startedEvent === undefined) begin()
+    }
+    channel.onopen = opened
+    if (channel.readyState === 'open') opened()
+    channel.onmessage = ({ data }: { data: unknown }) => {
+      let events: readonly Event[]
+      try { events = this.decode(typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer)) } catch { return }
+      for (const event of events) {
+        if (!current()) return
+        if (event.type === this.startedEvent) begin()
+        else if (event.type === 'error' && !this.started) this.close(this.failure(event.error))
+        else if (this.started) this.receive(event)
       }
     }
   }

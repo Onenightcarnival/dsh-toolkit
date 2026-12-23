@@ -36,3 +36,17 @@ export function plainText(markdown: string): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
+
+const CJK = '[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\u3000-\\u303f\\uff00-\\uffef]'
+const WORD_SPACE = new RegExp(`(?<=${CJK}) +(?=${CJK})`, 'gu')
+
+/**
+ * A transcript fragment without the spaces a service puts between Chinese or Japanese words.
+ * @param text - the fragment.
+ * @param before - what the utterance says up to the fragment.
+ * @returns the fragment; spaces next to other scripts stay.
+ */
+export function withoutWordSpaces(text: string, before = ''): string {
+  const last = before.slice(-1)
+  return (last + text).replace(WORD_SPACE, '').slice(last.length)
+}

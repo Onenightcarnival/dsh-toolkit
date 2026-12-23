@@ -6,7 +6,7 @@
  */
 import type { LiveFunctionCall } from '../protocol.ts'
 import { base64ToBytes, bytesToBase64 } from './base64.ts'
-import { noteTurn, type MemoryTurn, type WorkspaceNote } from './notes.ts'
+import { memoryText, noteTurn, type MemoryTurn, type WorkspaceNote } from './notes.ts'
 
 /** The WebSocket surface the call uses. */
 export interface SocketLike {
@@ -245,15 +245,19 @@ export class LiveSession {
     return true
   }
 
+  /** The memory's notes stay apart from what the user said. */
+  readonly separateNotes = true
+
   /**
-   * Hand the model earlier conversation turns as context; it does not reply to them.
+   * Hand the model earlier conversation turns as context; it does not reply to them. They go as one turn of the user:
+   * Gemini Live 1 refuses turns of the model.
    * @param turns - the turns, oldest first.
    * @returns false while the connection is not live.
    */
   seed(turns: readonly MemoryTurn[]): boolean {
     if (!this.ready || this.socket === undefined) return false
     this.socket.send(JSON.stringify({
-      clientContent: { turns: turns.map(turn => ({ role: turn.role, parts: [{ text: turn.text }] })), turnComplete: false },
+      clientContent: { turns: [{ role: 'user', parts: [{ text: memoryText(turns) }] }], turnComplete: false },
     }))
     return true
   }

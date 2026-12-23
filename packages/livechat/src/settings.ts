@@ -1,7 +1,7 @@
 /** Voice assistant settings file: defaults, validation and atomic persistence. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { MAX_INSTRUCTIONS_CHARS, type LiveSettings } from './protocol.ts'
+import { DEFAULT_SETTINGS, MAX_INSTRUCTIONS_CHARS, type LiveSettings } from './protocol.ts'
 
 /** A rejected settings field. */
 export class SettingsError extends Error {
@@ -26,6 +26,12 @@ function token(field: keyof LiveSettings, value: unknown): string {
   return value
 }
 
+/** The earlier default model, which settings files keep, gives way to its successor. */
+function geminiModel(value: string): string {
+  const model = value.replace(/^models\//, '')
+  return model === 'gemini-4-live' ? DEFAULT_SETTINGS.model : model
+}
+
 /**
  * Validate a complete settings object; absent fields take `defaults`, unknown fields are dropped.
  * @param input - parsed settings.
@@ -40,7 +46,7 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('instructions', `instructions must be at most ${String(MAX_INSTRUCTIONS_CHARS)} characters`)
   }
   const provider = raw.provider ?? defaults.provider
-  if (provider !== 'gemini' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'gptlive' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
+  if (provider !== 'gemini' && provider !== 'geminiduplex' && provider !== 'qwen' && provider !== 'gpt' && provider !== 'gptlive' && provider !== 'doubao') throw new SettingsError('provider', 'unknown voice provider')
   const doubaoMode = raw.doubaoMode ?? defaults.doubaoMode
   if (doubaoMode !== 'duplex' && doubaoMode !== 'turn') throw new SettingsError('doubaoMode', 'unknown Doubao interaction mode')
   const qwenRegion = raw.qwenRegion ?? defaults.qwenRegion
@@ -60,7 +66,8 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     gptVoice: token('gptVoice', raw.gptVoice ?? defaults.gptVoice),
     gptLiveBackend: token('gptLiveBackend', raw.gptLiveBackend ?? defaults.gptLiveBackend),
     gptLiveVoice: token('gptLiveVoice', raw.gptLiveVoice ?? defaults.gptLiveVoice),
-    model: token('model', raw.model ?? defaults.model).replace(/^models\//, ''),
+    model: geminiModel(token('model', raw.model ?? defaults.model)),
+    geminiDuplexVoice: token('geminiDuplexVoice', raw.geminiDuplexVoice ?? defaults.geminiDuplexVoice),
     voice: token('voice', raw.voice ?? defaults.voice),
     instructions: instructions.trim(),
   }

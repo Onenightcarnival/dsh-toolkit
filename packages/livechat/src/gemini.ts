@@ -67,7 +67,7 @@ export async function createToken(fetchImpl: Fetch, baseURL: string, key: string
 }
 
 /** Provider error message from a JSON `{ error: { message } }` body, else the raw body, bounded. */
-async function failureText(response: Response): Promise<string> {
+export async function failureText(response: Response): Promise<string> {
   const text = (await response.text().catch(() => '')).slice(0, 2000)
   try {
     const parsed = JSON.parse(text) as { error?: { message?: unknown } }

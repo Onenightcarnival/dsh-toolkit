@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { setImmediate } from 'node:timers/promises'
-import { CONTEXT_CHARS, DRAIN_MS, GptLiveSession, UTTERANCE_GAP_MS } from '../src/client/gpt-live-session.ts'
-import { harness as webrtcHarness, type Harness, type Peer } from './webrtc-harness.ts'
+import { DRAIN_MS } from '../src/client/duplex-call.ts'
+import { CONTEXT_CHARS, GptLiveSession } from '../src/client/gpt-live-session.ts'
+import { UTTERANCE_GAP_MS } from '../src/client/utterances.ts'
+import { harness as webrtcHarness, videoStandIns, type Harness, type Peer } from './webrtc-harness.ts'
 
 const harness = (t: TestContext): Harness<GptLiveSession> => webrtcHarness(t, 'session.started', (events, deps) => new GptLiveSession(events, deps))
 
@@ -112,26 +114,6 @@ test('an unusable backend and an ended session end the call with the reason; oth
   second.emit('session.closed', { reason: 'expired' })
   assert.equal(expired.log.at(-1), 'GPT-Live · expired')
 })
-
-/** Stand-ins for the browser's video track from script; returns the pictures it was given. */
-function videoStandIns(t: TestContext): string[] {
-  const pictures: string[] = []
-  class Generator {
-    contentHint = ''
-    stopped = false
-    writable = { getWriter: () => ({ desiredSize: 1, write: async (frame: { source: string }) => { pictures.push(frame.source) } }) }
-    stop(): void { this.stopped = true }
-  }
-  for (const [key, value] of Object.entries({
-    MediaStreamTrackGenerator: Generator,
-    VideoFrame: class { source: string; constructor(picture: { source: string }) { this.source = picture.source } close(): void { /* Nothing held. */ } },
-    createImageBitmap: async (blob: Blob) => ({ source: await blob.text(), close: () => undefined }),
-  })) {
-    Object.defineProperty(globalThis, key, { configurable: true, value })
-    t.after(() => { Reflect.deleteProperty(globalThis, key) })
-  }
-  return pictures
-}
 
 /** Hand the call a picture of the screen; false when it takes none. */
 function share(session: GptLiveSession, picture: string): boolean {

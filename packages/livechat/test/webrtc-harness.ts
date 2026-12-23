@@ -29,15 +29,30 @@ export class Peer {
   videoDirection = 'sendonly'
   sent: Sent[] = []
   onconnectionstatechange?: () => void
-  channel = {
-    readyState: 'open',
-    onmessage: undefined as ((event: { data: string }) => void) | undefined,
-    onclose: undefined as (() => void) | undefined,
-    send: (data: string) => { this.sent.push(JSON.parse(data) as Sent) },
+  channel = this.eventChannel()
+  ondatachannel?: (event: { channel: Peer['channel'] }) => void
+
+  /** An event channel that is not open yet; it notes what the call sends. */
+  eventChannel(label = '') {
+    return {
+      label,
+      binaryType: '',
+      readyState: 'connecting',
+      onopen: undefined as (() => void) | undefined,
+      onmessage: undefined as ((event: { data: string | ArrayBuffer }) => void) | undefined,
+      onclose: undefined as (() => void) | undefined,
+      send: (data: string) => { this.sent.push(JSON.parse(data) as Sent) },
+    }
+  }
+
+  open(): void {
+    if (this.channel.readyState === 'open') return
+    this.channel.readyState = 'open'
+    this.channel.onopen?.()
   }
 
   createDataChannel(label: string) {
-    assert.equal(label, 'oai-events')
+    this.channel.label = label
     return this.channel
   }
 
@@ -55,7 +70,10 @@ export class Peer {
   setLocalDescription() {}
   setRemoteDescription(description: { sdp: string }) { this.remote = description.sdp }
   close() { this.closed = true }
-  emit(type: string, fields: Record<string, unknown> = {}) { this.channel.onmessage?.({ data: JSON.stringify({ type, ...fields }) }) }
+  emit(type: string, fields: Record<string, unknown> = {}) {
+    this.open()
+    this.channel.onmessage?.({ data: JSON.stringify({ type, ...fields }) })
+  }
 }
 
 export interface Harness<Session> {
@@ -67,6 +85,8 @@ export interface Harness<Session> {
   tcp: { preferred: boolean; remembered: number }
   /** Memory each SDP exchange carried. */
   memory: Array<readonly MemoryTurn[]>
+  /** Session name each SDP exchange carried. */
+  calls: Array<string | undefined>
   /** Run the timers set for at most `ms`. */
   elapse(ms: number): Promise<void>
   /** Start the call and bring it live. */
@@ -75,10 +95,10 @@ export interface Harness<Session> {
 
 /**
  * A call on stand-ins for the browser's microphone, audio element and peer connection.
- * @param started - event that tells that the session exists.
+ * @param started - event that tells that the session exists; undefined when the open data channel does.
  * @param create - the session under test.
  */
-export function harness<Session extends SessionLike>(t: TestContext, started: string, create: (events: SessionEvents, deps: WebRtcDeps) => Session): Harness<Session> {
+export function harness<Session extends SessionLike>(t: TestContext, started: string | undefined, create: (events: SessionEvents, deps: WebRtcDeps) => Session): Harness<Session> {
   const track = { enabled: true, stopped: false, stop() { this.stopped = true } }
   const stream = { getAudioTracks: () => [track], getTracks: () => [track] }
   const audio = { muted: false }
@@ -117,11 +137,13 @@ export function harness<Session extends SessionLike>(t: TestContext, started: st
   const timers: Array<{ ms: number; run: () => void; cancelled: boolean }> = []
   const tcp = { preferred: false, remembered: 0 }
   const memory: Array<readonly MemoryTurn[]> = []
+  const calls: Array<string | undefined> = []
   const session = create(events, {
-    answer: async (sdp, _signal, turns) => {
+    answer: async (sdp, _signal, turns, call) => {
       assert.equal(sdp, 'v=0 offer')
       memory.push(turns)
-      return ANSWER
+      calls.push(call)
+      return { sdp: ANSWER, call: 'session-1' }
     },
     tcpOnly: () => tcp.preferred,
     rememberTcp: () => { tcp.remembered += 1 },
@@ -145,9 +167,30 @@ export function harness<Session extends SessionLike>(t: TestContext, started: st
     await setImmediate()
     const peer = peers.at(-1) as Peer
     peer.connectionState = 'connected'
-    peer.emit(started)
+    if (started === undefined) peer.open()
+    else peer.emit(started)
     await setImmediate()
     return peer
   }
-  return { session, log, peers, track, audio, tcp, memory, elapse, live }
+  return { session, log, peers, track, audio, tcp, memory, calls, elapse, live }
+}
+
+/** Stand-ins for the browser's video track from script; returns the pictures it was given. */
+export function videoStandIns(t: TestContext): string[] {
+  const pictures: string[] = []
+  class Generator {
+    contentHint = ''
+    stopped = false
+    writable = { getWriter: () => ({ desiredSize: 1, write: async (frame: { source: string }) => { pictures.push(frame.source) } }) }
+    stop(): void { this.stopped = true }
+  }
+  for (const [key, value] of Object.entries({
+    MediaStreamTrackGenerator: Generator,
+    VideoFrame: class { source: string; constructor(picture: { source: string }) { this.source = picture.source } close(): void { /* Nothing held. */ } },
+    createImageBitmap: async (blob: Blob) => ({ source: await blob.text(), close: () => undefined }),
+  })) {
+    Object.defineProperty(globalThis, key, { configurable: true, value })
+    t.after(() => { Reflect.deleteProperty(globalThis, key) })
+  }
+  return pictures
 }

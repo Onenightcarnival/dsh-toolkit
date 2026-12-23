@@ -157,6 +157,15 @@ const HANDED: Record<Exclude<WorkAction, 'stop'>, string> = {
   replace: 'You cancelled the work and handed over in its place',
 }
 
+/**
+ * Memory turns as one text, for a service that takes no turns of the model.
+ * @param turns - the turns, led by the note that says what they are.
+ * @returns the text; every utterance is headed by its side.
+ */
+export function memoryText(turns: readonly MemoryTurn[]): string {
+  return turns.map(({ role, text }) => role === 'model' ? `You said: ${text}` : text.startsWith(NOTE_PREFIX) ? text : `The user said: ${text}`).join('\n')
+}
+
 /** The memory text of one record entry, a workspace note as a `note`; undefined for an entry the model has no use for. */
 function memoryOf(entry: RecordEntry): MemoryTurn | undefined {
   if (!('kind' in entry)) return { role: entry.role, text: entry.text }

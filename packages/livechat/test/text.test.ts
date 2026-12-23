@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { plainText } from '../src/text.ts'
+import { plainText, withoutWordSpaces } from '../src/text.ts'
 
 test('Markdown marks are dropped and the words stay', () => {
   assert.equal(plainText('### 《水浒传》读后感\n\n读完**《水浒传》**，最难忘的是*结局*。'), '《水浒传》读后感\n\n读完《水浒传》，最难忘的是结局。')
@@ -19,4 +19,12 @@ test('text that only looks like Markdown is left alone', () => {
   assert.equal(plainText('变量 snake_case_name 与 a * b * c 不变，2 * 3 = 6'), '变量 snake_case_name 与 a * b * c 不变，2 * 3 = 6')
   assert.equal(plainText('第一行\n\n\n\n第二行  '), '第一行\n\n第二行')
   assert.equal(plainText(''), '')
+})
+
+test('spaces between Chinese words go, those next to other scripts stay', () => {
+  assert.equal(withoutWordSpaces('帮我 把 登录页的'), '帮我把登录页的')
+  assert.equal(withoutWordSpaces(' 报错', '登录页的'), '报错')
+  assert.equal(withoutWordSpaces(' 报错', 'login'), ' 报错')
+  assert.equal(withoutWordSpaces('报 的 是 TypeError, 提示 不能 读取'), '报的是 TypeError, 提示不能读取')
+  assert.equal(withoutWordSpaces(' my point', 'First'), ' my point')
 })
