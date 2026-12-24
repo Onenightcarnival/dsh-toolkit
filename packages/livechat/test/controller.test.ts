@@ -823,6 +823,30 @@ test('a call that reconnects keeps the shared screen and sends no picture meanwh
   assert.deepEqual(frames, ['one', 'two', 'stopped'])
 })
 
+test('a call captures and sends the shared screen at one rate: the prescribed one, or the setting of GPT-Live', async () => {
+  const rates: Array<[string, number, number | undefined]> = []
+  for (const provider of ['doubao', 'geminiduplex', 'gptlive'] as const) {
+    let sent = 0
+    const h = harness({
+      status: async () => ({ ...STATUS, settings: { ...DEFAULT_SETTINGS, provider, gptLiveFrameRate: 5 } }),
+      createScreen: (frameRate) => {
+        rates.push([provider, sent, frameRate])
+        return { start: async () => undefined, stop: () => undefined }
+      },
+      createSession: (events, _provider, frameRate) => {
+        sent = frameRate
+        return { start: () => events.onState('live'), stop: () => undefined, sendVideoFrame: () => undefined }
+      },
+    })
+    await h.controller.start('s1')
+    assert.equal(h.controller.getSnapshot().frameRate, sent)
+    await h.controller.shareScreen()
+    h.controller.stop()
+    assert.equal(h.controller.getSnapshot().frameRate, undefined)
+  }
+  assert.deepEqual(rates, [['doubao', 2, 2], ['geminiduplex', 1, 1], ['gptlive', 5, 5]])
+})
+
 test('screen denial leaves the call running and never starts another capture automatically', async () => {
   let stops = 0
   const h = harness({

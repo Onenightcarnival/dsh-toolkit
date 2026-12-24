@@ -40,17 +40,20 @@ const HELPERS: Partial<Record<NodeJS.Platform, { file: string; env: readonly str
   darwin: { file: './dsh-screen-darwin', env: ['HOME', 'TMPDIR'] },
 }
 
-function launch(): ChildProcessWithoutNullStreams {
+function launch(frameRate: number): ChildProcessWithoutNullStreams {
   const helper = HELPERS[process.platform]
   if (helper === undefined) throw new Error('no capture helper for this platform')
   const executable = fileURLToPath(new URL(helper.file, import.meta.url))
   // Package archives do not keep the executable bit.
   if (process.platform !== 'win32') chmodSync(executable, 0o755)
-  return spawn(executable, [], { shell: false, stdio: 'pipe', env: Object.fromEntries(helper.env.map(name => [name, process.env[name]])) })
+  return spawn(executable, ['--frame-rate', String(frameRate)], { shell: false, stdio: 'pipe', env: Object.fromEntries(helper.env.map(name => [name, process.env[name]])) })
 }
 
-/** One authenticated socket per picker. The helper receives no credentials or source identifiers. */
-export function nativeScreen(socket: WebSocket, start = launch): void {
+/**
+ * One authenticated socket per picker. The helper receives no credentials or source identifiers.
+ * @param frameRate - most pictures the helper captures a second.
+ */
+export function nativeScreen(socket: WebSocket, frameRate: number, start = launch): void {
   const reader = new FrameReader()
   let child: ChildProcessWithoutNullStreams | undefined
   let closed = false
@@ -78,7 +81,7 @@ export function nativeScreen(socket: WebSocket, start = launch): void {
   socket.once('message', () => { finish('stop') })
 
   try {
-    child = start()
+    child = start(frameRate)
     child.once('error', () => { finish('unavailable') })
     child.stdin.on('error', () => { finish('failed') })
     child.stderr.resume()

@@ -27,14 +27,14 @@
 
 - 共享默认关闭。静音只关闭麦克风上行。停止共享保留语音通话，挂断或切换会话结束共享。下一次通话需重新选择。
 - 组件在点击时启动，用户选定来源后开始传输。关闭来源、断开连接或停止共享时组件退出，通话可继续。
-- 画面按比例缩放到最长边 1280、最短边 720 像素以内，JPEG 编码，每秒至多 2 帧，不采集系统声音。插件不保存画面，转写可能包含画面内容。
+- 画面按比例缩放到最长边 1280、最短边 720 像素以内，JPEG 编码，帧率不超过「屏幕共享帧率」，不采集系统声音。插件不保存画面，转写可能包含画面内容。
 - macOS 上，通话结束或断开时仍打开的系统选择器会留在屏幕上，按 Esc 关闭；此时在其中选择不会共享任何画面。
 - 会话智能体只接收文本任务指令。
 
 | 语音服务 | 画面去向 |
 |---|---|
-| 豆包 | 本机中继将 JPEG 帧发送至火山引擎。相同画面在采集源持续出帧时每 5 秒刷新 |
-| GPT-Live | 浏览器通过 WebRTC 将至多 600 kbit/s 的视频轨道发送至 OpenAI。服务端将抽样画面附在委派请求中，云端委派模型可将画面内容写入任务指令。通话带视频期间，OpenAI 按视频费率计费 |
+| 豆包 | 本机中继将 JPEG 帧发送至火山引擎。服务端每秒至多接收 2 帧，丢弃超出的帧。相同画面在采集源持续出帧时每 5 秒刷新 |
+| GPT-Live | 浏览器通过 WebRTC 将视频轨道发送至 OpenAI，码率随网络自动调整。服务端对画面抽帧，并将部分画面附在委派请求中，云端委派模型可将画面内容写入任务指令。通话带视频期间，OpenAI 按视频费率计费 |
 | Gemini Live Duplex | 浏览器通过 WebRTC 将同样的视频轨道发送至 Google。服务端每秒查看 1 帧，收到画面期间按视频费率计费 |
 
 ## 三方
@@ -161,6 +161,7 @@
 | 模型 | Gemini 模型代号默认 `gemini-live-1`，已保存的 `gemini-4-live` 由它取代，Gemini Live Duplex 使用 `gemini-live-duplex-1`，豆包使用 `Doubao-Seed-Realtime-1.0`，Qwen-Omni 使用 `qwen3.8-omni-flash-realtime`，Qwen-Audio-Live 使用 `qwen-audio-3.1-live`，OpenAI Realtime 模型默认 `gpt-realtime-2.1`，GPT-Live 使用 `gpt-live-1.2` |
 | 云端委派模型 | 接收委派请求并调用任务函数的模型。GPT-Live 可选 `gpt-6-luna`（默认）、`gpt-6-sol` 或 `gpt-6.3-astra`，Qwen-Audio-Live 可选 `qwen3.8-flash`（默认）或 `qwen4-max` |
 | 音色 | 按服务保存，Gemini Live 默认 `Kore`，Gemini Live Duplex 默认 `Fola`，豆包默认 `zh_female_vv_jupiter_bigtts`，Qwen-Omni 默认 `longanlingxin`，Qwen-Audio-Live 默认 `zhixia`，GPT Realtime 和 GPT-Live 默认 `marin`。GPT-Live 的普通话音色为 `bailin`、`tanyang` |
+| 屏幕共享帧率 | 每秒采集和发送的最高帧数。GPT-Live 可选 1 至 30，默认 2，帧率越高占用的上行带宽越多，电脑性能不足时可能达不到所选的高帧率。豆包固定为 2，Gemini Live Duplex 固定为 1，由服务规定。不支持屏幕共享的服务不显示此项 |
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
@@ -186,7 +187,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `provider` | `gemini` | 初始语音服务，取 `gemini`、`geminiduplex`、`doubao`、`qwen`、`qwenlive`、`gpt` 或 `gptlive` |
 | `doubaoApiKeyEnv` | `VOLCENGINE_SPEECH_API_KEY` | 豆包语音密钥的凭证引用 |
 | `doubaoMode` | `duplex` | 豆包初始交互模式，`duplex` 为原生全双工，`turn` 为回合制 |
-\n| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | 初始豆包音色 |
+| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | 初始豆包音色 |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | 百炼密钥的凭证引用 |
 | `qwenWorkspace` | 空 | 初始百炼业务空间 ID，选择任一百炼服务时必填 |
 | `qwenRegion` | `cn-beijing` | 初始百炼地域，取 `cn-beijing` 或 `ap-southeast-1` |
@@ -199,6 +200,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `gptVoice` | `marin` | 初始 OpenAI Realtime 音色 |
 | `gptLiveBackend` | `gpt-6-luna` | 初始 GPT-Live 云端委派模型 |
 | `gptLiveVoice` | `marin` | 初始 GPT-Live 音色 |
+| `gptLiveFrameRate` | `2` | 初始 GPT-Live 屏幕共享帧率，取 1 至 30 的整数 |
 | `apiKeyEnv` | `GOOGLE_API_KEY`，其次 `GEMINI_API_KEY` | Gemini 密钥的凭证引用 |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini 接口根地址 |
 | `dataDir` | `$DSH_HOME/livechat` | 设置与语音记录所在目录 |
@@ -239,7 +241,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`：任务状态与 `seq` 之后的事件；没有新事件时至多等待 `wait` 毫秒（上限 25000） |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `add`、`next`、`replace` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, geminiDuplexVoice, instructions, restoreMemory }`。
+- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, geminiDuplexVoice, instructions, restoreMemory }`。
 - 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`action` 条目的 `action` 取 `start`、`add`、`next`、`replace` 或 `stop`。`request` 是对应对话消息的请求标识，`add` 与 `notice` 取开始该任务的消息。
 - `work` 为 `{ phase, origin, instruction, progress, result?, jobs, next?, seq }`，`next` 是等候的指令，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`queued`、`replacing`、`none`、`stopping`、`stuck`。
 - 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头；做完再做与取消重派的消息以 `dsh-livechat:next:`、`dsh-livechat:replace:` 开头，主区的标记据此显示。

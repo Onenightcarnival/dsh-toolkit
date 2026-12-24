@@ -35,6 +35,12 @@ export const GEMINI_DUPLEX_MODEL = 'gemini-live-duplex-1'
 export type VoiceProvider = 'gemini' | 'geminiduplex' | 'qwen' | 'qwenlive' | 'gpt' | 'gptlive' | 'doubao'
 /** Voice providers that take the user's screen. */
 export type ScreenProvider = Extract<VoiceProvider, 'doubao' | 'gptlive' | 'geminiduplex'>
+/** Pictures a second of a shared screen the services prescribe: a faster one is dropped. GPT-Live names no rate, so it has a setting. */
+const PRESCRIBED_FRAME_RATES: Partial<Record<VoiceProvider, number>> = { doubao: 2, geminiduplex: 1 }
+/** Highest frame rate the settings accept. */
+export const MAX_FRAME_RATE = 30
+/** Frame rates the settings page offers. */
+export const FRAME_RATES = [1, 2, 5, 10, 15, 20, MAX_FRAME_RATE] as const
 export type InteractionMode = 'turn' | 'duplex'
 export type QwenRegion = 'cn-beijing' | 'ap-southeast-1'
 
@@ -124,6 +130,8 @@ export interface LiveSettings {
   readonly gptLiveBackend: string
   /** GPT-Live voice name. */
   readonly gptLiveVoice: string
+  /** Most pictures of a shared screen captured and sent to GPT-Live a second, from 1 to {@link MAX_FRAME_RATE}. */
+  readonly gptLiveFrameRate: number
   /** Gemini Live model code, without the `models/` prefix. */
   readonly model: string
   /** Prebuilt voice name. */
@@ -143,7 +151,7 @@ export const DEFAULT_SETTINGS: LiveSettings = {
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
   qwenLiveBackend: QWEN_LIVE_BACKENDS[0], qwenLiveVoice: 'zhixia',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
-  gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin',
+  gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin', gptLiveFrameRate: 2,
   restoreMemory: true,
 }
 
@@ -161,6 +169,16 @@ export function overWebRtc(provider: VoiceProvider): boolean {
 /** Whether calls of a provider take the user's screen. */
 export function takesScreen(provider: VoiceProvider): provider is ScreenProvider {
   return provider === 'doubao' || provider === 'gptlive' || provider === 'geminiduplex'
+}
+
+/** Whether the service of a provider prescribes the frame rate of a shared screen. */
+export function prescribesFrameRate(provider: VoiceProvider): boolean {
+  return PRESCRIBED_FRAME_RATES[provider] !== undefined
+}
+
+/** Most pictures of a shared screen a call captures and sends a second. */
+export function screenFrameRate(settings: LiveSettings): number {
+  return PRESCRIBED_FRAME_RATES[settings.provider] ?? settings.gptLiveFrameRate
 }
 
 /** One turn of a conversation handed to the model as its memory; `note` holds workspace notes, when asked for apart. */

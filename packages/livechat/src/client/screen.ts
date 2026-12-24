@@ -34,8 +34,11 @@ export class DisplayCapture implements ScreenCapture {
   private timer?: ReturnType<typeof setTimeout>
   private stopped = false
 
+  /** @param frameRate - most pictures a second. */
+  constructor(private readonly frameRate: number) {}
+
   async start(frame: (jpeg: string) => void, ended: ScreenEnd): Promise<void> {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: { ideal: 2 } } })
+    const stream = await navigator.mediaDevices.getDisplayMedia({ audio: false, video: { frameRate: { ideal: this.frameRate } } })
     this.stream = stream
     if (this.stopped) { this.stop(); return }
     const track = stream.getVideoTracks()[0]
@@ -54,6 +57,7 @@ export class DisplayCapture implements ScreenCapture {
     let sentAt = -Infinity
     const capture = async (): Promise<void> => {
       if (this.stopped) return
+      const begun = performance.now()
       try {
         if (!track.muted && video.readyState >= 2 && video.videoWidth && video.videoHeight) {
           const [width, height] = frameSize(video.videoWidth, video.videoHeight)
@@ -72,7 +76,7 @@ export class DisplayCapture implements ScreenCapture {
             sentAt = performance.now()
           }
         }
-        if (!this.stopped) this.timer = setTimeout(() => { void capture() }, 500)
+        if (!this.stopped) this.timer = setTimeout(() => { void capture() }, Math.max(0, 1000 / this.frameRate - (performance.now() - begun)))
       } catch {
         if (!this.stopped) { this.stop(); ended('failed') }
       }

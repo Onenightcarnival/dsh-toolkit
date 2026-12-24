@@ -1,5 +1,5 @@
 import { liveInstructions, realtimeTools } from './instructions.ts'
-import type { LiveSettings } from './protocol.ts'
+import { screenFrameRate, type LiveSettings } from './protocol.ts'
 
 export const DOUBAO_URL = 'wss://openspeech.bytedance.com/api/v3/realtime'
 
@@ -21,6 +21,6 @@ export function doubaoSetup(settings: LiveSettings, tasks: boolean) {
       },
       ...(tasks ? { tools: realtimeTools() } : {}),
     },
-    extension: { video: { frame_format: 'JPEG', frame_rate: 2 } },
+    extension: { video: { frame_format: 'JPEG', frame_rate: screenFrameRate(settings) } },
   }
 }

@@ -6,7 +6,7 @@ import { GeminiDuplexSession, STATE_DELAY_MS } from '../src/client/gemini-duplex
 import { UTTERANCE_GAP_MS } from '../src/client/utterances.ts'
 import { harness as webrtcHarness, videoStandIns, type Harness, type Peer } from './webrtc-harness.ts'
 
-const harness = (t: TestContext): Harness<GeminiDuplexSession> => webrtcHarness(t, undefined, (events, deps) => new GeminiDuplexSession(events, deps))
+const harness = (t: TestContext): Harness<GeminiDuplexSession> => webrtcHarness(t, undefined, (events, deps) => new GeminiDuplexSession(events, deps, 1))
 
 function emit(peer: Peer, type: string, fields: Record<string, unknown> = {}): void {
   peer.channel.onmessage?.({ data: JSON.stringify({ event_type: type, ...fields }) })
@@ -120,6 +120,7 @@ test('the service moves the call to a new connection of the same session; a shar
   assert.deepEqual(h.calls, [undefined, 'session-1'])
   assert.equal(second.attached, h.track)
   assert.deepEqual(second.video, [track])
+  assert.equal(second.frameRate, 1)
   assert.equal(h.track.stopped, false)
 })
 

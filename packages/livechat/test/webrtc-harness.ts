@@ -25,6 +25,8 @@ export class Peer {
   attached?: unknown
   /** Tracks the video sender was given, in order. */
   video: unknown[] = []
+  /** Frame rate limit of the offered video. */
+  frameRate?: number
   /** What the answer made of the offered video. */
   videoDirection = 'sendonly'
   sent: Sent[] = []
@@ -56,9 +58,10 @@ export class Peer {
     return this.channel
   }
 
-  addTransceiver(kind: string, options: { direction: string }) {
+  addTransceiver(kind: string, options: { direction: string; sendEncodings?: RTCRtpEncodingParameters[] }) {
     if (kind === 'video') {
       assert.equal(options.direction, 'sendonly')
+      this.frameRate = options.sendEncodings?.[0]?.maxFramerate
       const direction = (): string => this.videoDirection
       return { get currentDirection() { return direction() }, sender: { replaceTrack: async (value: unknown) => { this.video.push(value) } } }
     }

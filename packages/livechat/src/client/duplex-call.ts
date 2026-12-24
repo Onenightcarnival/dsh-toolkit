@@ -5,8 +5,6 @@ import { PictureTrack } from './picture-track.ts'
 import { Utterances } from './utterances.ts'
 import { WebRtcCall, type ServiceEvent, type WebRtcDeps } from './webrtc-call.ts'
 
-/** Limits of the shared screen's video: a still page of text needs little, and speech shares the connection. */
-const VIDEO_LIMITS: RTCRtpEncodingParameters = { maxBitrate: 600_000, maxFramerate: 2 }
 /** Time an ended call keeps its connection for the service to finish the session. */
 export const DRAIN_MS = 2000
 
@@ -17,7 +15,8 @@ export abstract class DuplexCall<Event extends ServiceEvent> extends WebRtcCall<
   private video?: RTCRtpTransceiver
   private pictures?: PictureTrack
 
-  constructor(events: SessionEvents, deps: WebRtcDeps) {
+  /** @param frameRate - most pictures of the shared screen sent a second. */
+  constructor(events: SessionEvents, deps: WebRtcDeps, private readonly frameRate: number) {
     super(events, deps)
     this.utterances = new Utterances(events, (ms, run) => deps.later(ms, run))
   }
@@ -53,7 +52,7 @@ export abstract class DuplexCall<Event extends ServiceEvent> extends WebRtcCall<
   }
 
   protected override prepare(peer: RTCPeerConnection): void {
-    this.video = peer.addTransceiver('video', { direction: 'sendonly', sendEncodings: [VIDEO_LIMITS] })
+    this.video = peer.addTransceiver('video', { direction: 'sendonly', sendEncodings: [{ maxFramerate: this.frameRate }] })
     // A new connection of a running call goes on with the shared screen.
     if (this.pictures !== undefined) void this.video.sender.replaceTrack(this.pictures.track).catch(() => undefined)
   }

@@ -167,7 +167,7 @@ export function apply(ctx: ClientContext): void {
 
   // The desktop client offers pages no display capture: its host runs a helper with the system's picker.
   const helperDesktop = globalThis.location?.protocol === 'dsh-app:' && /Windows|Macintosh/.test(navigator.userAgent)
-  const displayCapture = typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function' ? () => new DisplayCapture() : undefined
+  const displayCapture = typeof globalThis.navigator?.mediaDevices?.getDisplayMedia === 'function' ? (frameRate: number) => new DisplayCapture(frameRate) : undefined
   const controller = new LiveController({
     announcement: (event) => {
       const detail = plainText(event.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
@@ -183,10 +183,10 @@ export function apply(ctx: ClientContext): void {
     createScreen: helperDesktop ? () => new HelperScreen() : displayCapture,
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
-    createSession: (events, provider) => {
+    createSession: (events, provider, frameRate) => {
       if (provider === 'gpt') return new RealtimeSession(events, webrtc(provider))
-      if (provider === 'gptlive') return new GptLiveSession(events, webrtc(provider))
-      if (provider === 'geminiduplex') return new GeminiDuplexSession(events, webrtc(provider))
+      if (provider === 'gptlive') return new GptLiveSession(events, webrtc(provider), frameRate)
+      if (provider === 'geminiduplex') return new GeminiDuplexSession(events, webrtc(provider), frameRate)
       if (provider === 'qwenlive') return new QwenLiveSession(events, later)
       if (provider === 'doubao') return new DoubaoSession(events)
       if (provider === 'qwen') return new QwenSession(events)

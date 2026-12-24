@@ -1,7 +1,7 @@
 /** Voice assistant settings file: defaults, validation and atomic persistence. */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { DEFAULT_SETTINGS, MAX_INSTRUCTIONS_CHARS, type LiveSettings } from './protocol.ts'
+import { DEFAULT_SETTINGS, MAX_FRAME_RATE, MAX_INSTRUCTIONS_CHARS, type LiveSettings } from './protocol.ts'
 
 /** A rejected settings field. */
 export class SettingsError extends Error {
@@ -56,10 +56,14 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
     throw new SettingsError('qwenWorkspace', 'invalid Bailian workspace ID')
   }
   if ((provider === 'qwen' || provider === 'qwenlive') && !qwenWorkspace) throw new SettingsError('qwenWorkspace', 'Bailian workspace ID is required')
+  const gptLiveFrameRate = raw.gptLiveFrameRate ?? defaults.gptLiveFrameRate
+  if (typeof gptLiveFrameRate !== 'number' || !Number.isInteger(gptLiveFrameRate) || gptLiveFrameRate < 1 || gptLiveFrameRate > MAX_FRAME_RATE) {
+    throw new SettingsError('gptLiveFrameRate', `gptLiveFrameRate must be a whole number from 1 to ${String(MAX_FRAME_RATE)}`)
+  }
   const restoreMemory = raw.restoreMemory ?? defaults.restoreMemory
   if (typeof restoreMemory !== 'boolean') throw new SettingsError('restoreMemory', 'restoreMemory must be a boolean')
   return {
-    provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory,
+    provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory, gptLiveFrameRate,
     doubaoVoice: token('doubaoVoice', raw.doubaoVoice ?? defaults.doubaoVoice),
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     qwenLiveBackend: token('qwenLiveBackend', raw.qwenLiveBackend ?? defaults.qwenLiveBackend),

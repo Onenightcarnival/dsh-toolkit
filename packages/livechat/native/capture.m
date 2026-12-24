@@ -2,7 +2,8 @@
  * Screen capture helper for macOS: the system picker, then JPEG frames of the picked window or display on stdout.
  *
  * Each record is a little-endian 32-bit byte count followed by one JPEG. End of input on stdin ends the capture.
- * The exit code tells how it ended, see `Ending`. `--self-test` writes one synthetic frame.
+ * The exit code tells how it ended, see `Ending`. `--frame-rate <n>` captures at most n frames a second.
+ * `--self-test` writes one synthetic frame.
  */
 #import <AppKit/AppKit.h>
 #import <CoreImage/CoreImage.h>
@@ -12,7 +13,8 @@
 
 typedef NS_ENUM(int, Ending) { EndingStopped, EndingCancelled, EndingDenied, EndingUnavailable, EndingFailed };
 
-static const NSTimeInterval kFrameInterval = 0.5;
+/** Shortest time between two frames; set from the arguments before the capture starts. */
+static NSTimeInterval gFrameInterval = 0.5;
 /** An unchanged picture is written again after this time. */
 static const NSTimeInterval kRefreshInterval = 5;
 static const NSUInteger kMaxFrameBytes = 1024 * 1024;
@@ -140,7 +142,7 @@ API_AVAILABLE(macos(14.0))
     SCStreamConfiguration *configuration = [SCStreamConfiguration new];
     configuration.width = width;
     configuration.height = height;
-    configuration.minimumFrameInterval = CMTimeMakeWithSeconds(kFrameInterval, 600);
+    configuration.minimumFrameInterval = CMTimeMakeWithSeconds(gFrameInterval, 600);
     configuration.pixelFormat = kCVPixelFormatType_32BGRA;
     configuration.showsCursor = YES;
     configuration.capturesAudio = NO;
@@ -217,6 +219,7 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         signal(SIGPIPE, SIG_IGN);
         if (argc > 1 && strcmp(argv[1], "--self-test") == 0) selfTest();
+        if (argc > 2 && strcmp(argv[1], "--frame-rate") == 0 && atoi(argv[2]) > 0) gFrameInterval = 1.0 / atoi(argv[2]);
         if (@available(macOS 14.0, *)) {
             [NSThread detachNewThreadWithBlock:^{
                 char byte;

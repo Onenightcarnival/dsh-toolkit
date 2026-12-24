@@ -19,7 +19,7 @@ import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http
 import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
   DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_LIVE_SOCKET_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
-  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, takesScreen,
+  LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, screenFrameRate, takesScreen,
   type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type SdpAnswer, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
@@ -68,6 +68,8 @@ export interface Config {
   gptLiveBackend?: string
   /** Initial GPT-Live voice. Default `marin`. */
   gptLiveVoice?: string
+  /** Initial frame rate of a screen shared with GPT-Live, from 1 to 30. Default `2`. */
+  gptLiveFrameRate?: number
   /** Gemini API root. Default `https://generativelanguage.googleapis.com`. */
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
@@ -180,6 +182,7 @@ function initialSettings(config: Config | undefined): LiveSettings {
       gptVoice: config?.gptVoice,
       gptLiveBackend: config?.gptLiveBackend,
       gptLiveVoice: config?.gptLiveVoice,
+      gptLiveFrameRate: config?.gptLiveFrameRate,
       model: config?.model,
       geminiDuplexVoice: config?.geminiDuplexVoice,
       voice: config?.voice,
@@ -409,7 +412,7 @@ function applyImpl(ctx: Context, config?: Config): void {
     })
   })
   socketRoute(LIVE_SCREEN_SOCKET_API, 'screen', (browser, settings) => {
-    if (takesScreen(settings.provider)) nativeScreen(browser)
+    if (takesScreen(settings.provider)) nativeScreen(browser, screenFrameRate(settings))
     else browser.close(1000, 'unavailable')
   })
 

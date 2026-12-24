@@ -33,6 +33,9 @@ constexpr DWORD finished = WM_APP + 2;
 enum Result { stopped, cancelled, denied, unavailable, failed };
 using Bytes = std::vector<uint8_t>;
 
+/** Shortest time between two frames in milliseconds; set from the arguments before the capture starts. */
+ULONGLONG frameInterval = 500;
+
 IDirect3DDevice device() {
     com_ptr<ID3D11Device> gpu;
     auto create = [&](D3D_DRIVER_TYPE driver) {
@@ -111,13 +114,13 @@ void stream(GraphicsCaptureItem const& item) {
             pool.Recreate(gpu, format, 2, size);
             continue;
         }
-        if (GetTickCount64() < next) { frame.Close(); continue; }
+        const auto now = GetTickCount64();
+        if (now < next) { frame.Close(); continue; }
+        next = now + frameInterval;
         auto bitmap = SoftwareBitmap::CreateCopyFromSurfaceAsync(frame.Surface(), BitmapAlphaMode::Ignore).get();
         frame.Close();
         auto jpeg = encode(bitmap);
         bitmap.Close();
-        const auto now = GetTickCount64();
-        next = now + 500;
         if (jpeg == last && now - sent < 5000) continue;
         if (WaitForSingleObject(signals->closed.get(), 0) == WAIT_OBJECT_0) break;
         emit(jpeg);
@@ -214,6 +217,11 @@ Result run(bool test) {
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR args, int) {
+    constexpr std::wstring_view rate = L"--frame-rate ";
+    if (std::wstring_view(args).starts_with(rate)) {
+        const int frames = _wtoi(args + rate.size());
+        if (frames > 0) frameInterval = 1000 / frames;
+    }
     try { return run(std::wstring_view(args) == L"--self-test"); }
     catch (...) { return failure(); }
 }

@@ -297,6 +297,12 @@ test('the OpenAI Realtime SDP exchange posts the offer with the session and maps
   })
 })
 
+test('the frame rate of GPT-Live is a whole number within its range, and older settings take the default', () => {
+  assert.equal(normalizeSettings({ provider: 'gptlive' }, DEFAULTS).gptLiveFrameRate, 2)
+  assert.equal(normalizeSettings({ gptLiveFrameRate: 30 }, DEFAULTS).gptLiveFrameRate, 30)
+  for (const gptLiveFrameRate of [0, 31, 2.5, '5', Number.NaN]) assert.throws(() => normalizeSettings({ gptLiveFrameRate }, DEFAULTS), SettingsError)
+})
+
 test('a GPT-Live session delegates to the backend model, which holds the functions, and opens with the memory', async () => {
   const { gptLiveSession } = await import('../src/openai.ts')
   const settings = normalizeSettings({ provider: 'gptlive', gptLiveVoice: 'bailin', instructions: '说中文。' }, DEFAULTS)

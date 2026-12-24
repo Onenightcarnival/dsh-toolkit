@@ -6,7 +6,7 @@ import { CONTEXT_CHARS, GptLiveSession } from '../src/client/gpt-live-session.ts
 import { UTTERANCE_GAP_MS } from '../src/client/utterances.ts'
 import { harness as webrtcHarness, videoStandIns, type Harness, type Peer } from './webrtc-harness.ts'
 
-const harness = (t: TestContext): Harness<GptLiveSession> => webrtcHarness(t, 'session.started', (events, deps) => new GptLiveSession(events, deps))
+const harness = (t: TestContext): Harness<GptLiveSession> => webrtcHarness(t, 'session.started', (events, deps) => new GptLiveSession(events, deps, 5))
 
 /** Emit an event of the backend model. */
 function backend(peer: Peer, event: Record<string, unknown>): void {
@@ -127,6 +127,7 @@ test('a shared screen is a video track that lasts as long as the sharing', async
   const h = harness(t)
   assert.equal(share(h.session, 'early'), false)
   const peer = await h.live()
+  assert.equal(peer.frameRate, 5)
   assert.equal(peer.video.length, 0)
   assert.equal(share(h.session, 'one'), true)
   assert.equal(share(h.session, 'two'), true)

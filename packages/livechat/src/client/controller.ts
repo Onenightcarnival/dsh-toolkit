@@ -13,7 +13,7 @@
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
   MAX_WORK_WAIT_MS, SEND_TASK, STOP_TASK, TASK_STATUS,
-  interactionMode, overWebRtc, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
+  interactionMode, overWebRtc, screenFrameRate, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
   type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
 import { sendMode } from '../instructions.ts'
@@ -98,11 +98,13 @@ export type SessionEvents = Pick<LiveSessionDeps, 'onState' | 'onAudio' | 'onInt
 
 export interface LiveDeps {
   announcement?(event: WorkEvent): string | undefined
-  createScreen?(): ScreenCapture
+  /** @param frameRate - most pictures a second; the desktop helper is given it by the host. */
+  createScreen?(frameRate: number): ScreenCapture
   createCapture(): CaptureLike
   /** @param onIdle - called when queued audio finishes playing. */
   createPlayer(onIdle: () => void): PlayerLike
-  createSession(deps: SessionEvents, provider: VoiceProvider): SessionLike
+  /** @param frameRate - most pictures of the shared screen sent a second. */
+  createSession(deps: SessionEvents, provider: VoiceProvider, frameRate: number): SessionLike
   status(): Promise<LiveStatus>
   transcript(session: string): Promise<readonly RecordEntry[]>
   appendTranscript(session: string, entries: readonly RecordEntry[]): Promise<void>
@@ -150,6 +152,8 @@ export interface LiveCallState {
   readonly phase: LivePhase
   /** Voice provider of the call; absent while idle. */
   readonly provider?: VoiceProvider
+  /** Most pictures of the shared screen sent a second in the call; absent while idle. */
+  readonly frameRate?: number
   /** Session of the call; absent while idle. */
   readonly sessionId?: string
   /** The microphone is not sent. */
@@ -317,7 +321,8 @@ export class LiveController implements Observable<LiveCallState> {
     await this.load(sessionId)
     if (run !== this.run) return
     const { provider } = status.settings
-    this.publish({ provider })
+    const frameRate = screenFrameRate(status.settings)
+    this.publish({ provider, frameRate })
     if (!overWebRtc(provider) && !await this.startPcmAudio(run)) return
     if (run !== this.run) return
     this.session = this.deps.createSession({
@@ -362,7 +367,7 @@ export class LiveController implements Observable<LiveCallState> {
       },
       onUtteranceEnd: (role) => { if (run === this.run) this.closeEntries(sessionId, false, role) },
       onFunctionCall: (call) => { if (run === this.run) this.onFunctionCall(run, sessionId, call) },
-    }, provider)
+    }, provider, frameRate)
     this.restored = this.session.seedsAtStart === true ? this.seed(sessionId) : 0
     this.session.setMuted?.(this.state.muted)
     this.session.start()
@@ -635,8 +640,9 @@ export class LiveController implements Observable<LiveCallState> {
 
   async shareScreen(): Promise<void> {
     const session = this.session
-    if (!session?.sendVideoFrame || this.state.phase !== 'live' || this.screen || !this.deps.createScreen) return
-    const capture = this.screen = this.deps.createScreen()
+    const { frameRate } = this.state
+    if (!session?.sendVideoFrame || this.state.phase !== 'live' || this.screen || !this.deps.createScreen || frameRate === undefined) return
+    const capture = this.screen = this.deps.createScreen(frameRate)
     this.publish({ screen: 'choosing' })
     try {
       await capture.start((image) => {
@@ -691,6 +697,7 @@ export class LiveController implements Observable<LiveCallState> {
     if (next.sessionId === undefined) {
       delete (next as { sessionId?: string }).sessionId
       delete (next as { provider?: VoiceProvider }).provider
+      delete (next as { frameRate?: number }).frameRate
     }
     if (next.error === undefined) delete (next as { error?: LiveError }).error
     this.state = next

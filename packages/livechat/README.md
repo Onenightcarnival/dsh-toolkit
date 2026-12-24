@@ -27,15 +27,15 @@ Doubao, GPT-Live and Gemini Live Duplex calls take the user's screen.
 
 - Sharing starts off. Muting affects the microphone alone. Stopping sharing keeps the call open. Hanging up or switching sessions ends sharing. Each new call requires a fresh selection.
 - The helper starts on request and sends frames only after selection. Closing the source, disconnecting or stopping sharing ends it independently of voice.
-- JPEG frames preserve the aspect ratio with a maximum long edge of 1280 and short edge of 720 pixels, at most twice a second, without system audio. The plugin stores no images. Transcripts can contain details from the screen.
+- JPEG frames preserve the aspect ratio with a maximum long edge of 1280 and short edge of 720 pixels, at the rate under "Screen sharing frame rate" at most, without system audio. The plugin stores no images. Transcripts can contain details from the screen.
 - On macOS, a picker still open when the call ends or drops stays on screen; press Esc to close it. A selection made in it then shares nothing.
 - The workspace agent receives text instructions only.
 
 | Provider | Path of the picture |
 |---|---|
-| Doubao | The local relay sends the JPEG frames to Volcengine. Unchanged frames refresh every five seconds while the source produces frames |
-| GPT-Live | The browser sends a video track of at most 600 kbit/s to OpenAI over WebRTC. The service adds sampled frames to a delegated request, so the cloud delegation model can put what the screen shows into the instruction. OpenAI bills a call at the video rate while it carries video |
-| Gemini Live Duplex | The browser sends the same video track to Google over WebRTC. The service looks at one picture a second and bills a call at the video rate while pictures arrive |
+| Doubao | The local relay sends the JPEG frames to Volcengine. The service takes at most 2 frames a second and drops further ones. Unchanged frames refresh every five seconds while the source produces frames |
+| GPT-Live | The browser sends a video track to OpenAI over WebRTC, whose bit rate it adapts to the network. The service samples the frames and adds some to a delegated request, so the cloud delegation model can put what the screen shows into the instruction. OpenAI bills a call at the video rate while it carries video |
+| Gemini Live Duplex | The browser sends the same kind of video track to Google over WebRTC. The service looks at one picture a second and bills a call at the video rate while pictures arrive |
 
 ## Three parties
 
@@ -161,6 +161,7 @@ Settings → Voice assistant. A saved change applies to the next call.
 | Model | Gemini model code (default `gemini-live-1`; a stored `gemini-4-live` is replaced by it), the fixed Gemini Live Duplex model `gemini-live-duplex-1`, the fixed Doubao model `Doubao-Seed-Realtime-1.0`, the fixed Qwen-Omni model `qwen3.8-omni-flash-realtime`, the fixed Qwen-Audio-Live model `qwen-audio-3.1-live`, the OpenAI Realtime model (default `gpt-realtime-2.1`), or the fixed GPT-Live model `gpt-live-1.2` |
 | Cloud delegation model | The model that takes the delegated requests and calls the task functions. GPT-Live offers `gpt-6-luna` (default), `gpt-6-sol` and `gpt-6.3-astra`; Qwen-Audio-Live offers `qwen3.8-flash` (default) and `qwen4-max` |
 | Voice | Voice name saved per provider. Defaults are `Kore` for Gemini Live, `Fola` for Gemini Live Duplex, `zh_female_vv_jupiter_bigtts` for Doubao, `longanlingxin` for Qwen-Omni, `zhixia` for Qwen-Audio-Live and `marin` for GPT Realtime and GPT-Live. Mandarin voices of GPT-Live are `bailin` and `tanyang` |
+| Screen sharing frame rate | Most frames captured and sent a second. GPT-Live offers 1 to 30, 2 by default; a higher rate takes more upload bandwidth, and a slow computer may reach less than a high rate. Doubao is fixed at 2 and Gemini Live Duplex at 1, as their services prescribe. Hidden for services without screen sharing |
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
@@ -186,7 +187,7 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | `provider` | `gemini` | Initial voice provider: `gemini`, `geminiduplex`, `doubao`, `qwen`, `qwenlive`, `gpt` or `gptlive` |
 | `doubaoApiKeyEnv` | `VOLCENGINE_SPEECH_API_KEY` | Volcengine Speech credential reference |
 | `doubaoMode` | `duplex` | Initial Doubao mode, `duplex` for native full duplex or `turn` for turn-based |
-\n| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | Initial Doubao voice |
+| `doubaoVoice` | `zh_female_vv_jupiter_bigtts` | Initial Doubao voice |
 | `qwenApiKeyEnv` | `DASHSCOPE_API_KEY` | Qwen credential reference |
 | `qwenWorkspace` | empty | Initial Bailian workspace ID, required for either Model Studio provider |
 | `qwenRegion` | `cn-beijing` | Initial Bailian region, `cn-beijing` or `ap-southeast-1` |
@@ -199,6 +200,7 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | `gptVoice` | `marin` | Initial OpenAI Realtime voice |
 | `gptLiveBackend` | `gpt-6-luna` | Initial cloud delegation model of GPT-Live |
 | `gptLiveVoice` | `marin` | Initial GPT-Live voice |
+| `gptLiveFrameRate` | `2` | Initial frame rate of a screen shared with GPT-Live, a whole number from 1 to 30 |
 | `apiKeyEnv` | `GOOGLE_API_KEY`, then `GEMINI_API_KEY` | Gemini credential reference |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini API root |
 | `dataDir` | `$DSH_HOME/livechat` | Directory of the settings and the voice records |
@@ -239,7 +241,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `add`, `next`, `replace` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, geminiDuplexVoice, instructions, restoreMemory }`.
+- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, geminiDuplexVoice, instructions, restoreMemory }`.
 - A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. The `action` of an `action` entry is `start`, `add`, `next`, `replace` or `stop`. `request` is the request id of the entry's conversation message; for `add` and `notice` it is the message that began the task.
 - `work` is `{ phase, origin, instruction, progress, result?, jobs, next?, seq }` with `next` the waiting instructions, `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `queued`, `replacing`, `none`, `stopping` or `stuck`.
 - The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`; that of a queued or a reassigning message starts with `dsh-livechat:next:` or `dsh-livechat:replace:`, which decides the mark in the conversation.

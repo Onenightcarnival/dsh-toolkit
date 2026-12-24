@@ -1,7 +1,7 @@
 /** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_LIVE_BACKENDS, QWEN_LIVE_MODEL, QWEN_MODEL, MAX_INSTRUCTIONS_CHARS, interactionMode, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
+import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_LIVE_BACKENDS, QWEN_LIVE_MODEL, QWEN_MODEL, FRAME_RATES, MAX_INSTRUCTIONS_CHARS, interactionMode, prescribesFrameRate, screenFrameRate, takesScreen, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -41,6 +41,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const modelId = useId()
   const backendId = useId()
   const voiceId = useId()
+  const frameRateId = useId()
   const instructionsId = useId()
   const memoryId = useId()
 
@@ -101,6 +102,8 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const ownHint = OWN_MODE_HINT.find(name => name === provider)
   const voiceField = VOICE_FIELDS[provider]
   const voice = draft[voiceField]
+  const fixedRate = prescribesFrameRate(provider)
+  const frameRate = screenFrameRate(draft)
 
   return (
     <section className="dsh-livechat-settings">
@@ -177,6 +180,17 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
             {t(`settings.${provider}.voice.hint`, { voice: DEFAULT_SETTINGS[voiceField] })}
           </span>
         </div>
+        {takesScreen(provider) && <div className="dsh-livechat-settings-row">
+          <label htmlFor={frameRateId}>{t('settings.frameRate')}</label>
+          <select id={frameRateId} value={frameRate} disabled={fixedRate} aria-describedby={`${frameRateId}-hint`}
+            onChange={(event) => { edit({ gptLiveFrameRate: Number(event.target.value) }) }}>
+            {(fixedRate ? [frameRate] : [...new Set<number>([...FRAME_RATES, status.settings.gptLiveFrameRate])].sort((a, b) => a - b))
+              .map(rate => <option key={rate} value={rate}>{t('settings.frameRate.value', { rate })}</option>)}
+          </select>
+          <span id={`${frameRateId}-hint`} className="dsh-livechat-settings-hint">
+            {fixedRate ? t('settings.frameRate.fixed') : t('settings.frameRate.hint', { rate: DEFAULT_SETTINGS.gptLiveFrameRate })}
+          </span>
+        </div>}
         <div className="dsh-livechat-settings-row" data-top="true">
           <label htmlFor={instructionsId}>{t('settings.instructions')}</label>
           <textarea

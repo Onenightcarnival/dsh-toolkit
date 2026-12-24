@@ -49,7 +49,10 @@ test('native frames reach the desktop socket and stop releases the helper', { ti
   const exited = once(helper, 'close')
   server.once('connection', (socket, req) => {
     assert.equal(req.url, LIVE_SCREEN_SOCKET_API)
-    nativeScreen(socket, () => helper)
+    nativeScreen(socket, 5, (frameRate) => {
+      assert.equal(frameRate, 5)
+      return helper
+    })
     helper.stdin.write(packet)
   })
   const frames: string[] = []
@@ -80,7 +83,7 @@ test('native picker cancellation, denial and capture failure stay distinct', { t
     const { server, capture, close } = await localPicker()
     t.after(close)
     server.once('connection', (socket) => {
-      nativeScreen(socket, () => spawn(process.execPath, ['-e', 'process.exit(' + String(code) + ')'], { windowsHide: true }))
+      nativeScreen(socket, 2, () => spawn(process.execPath, ['-e', 'process.exit(' + String(code) + ')'], { windowsHide: true }))
     })
     const outcomes: Array<string | undefined> = []
     await capture.start(() => assert.fail(), (failure) => { outcomes.push(failure); capture.stop() })

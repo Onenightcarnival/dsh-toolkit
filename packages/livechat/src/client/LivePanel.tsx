@@ -136,7 +136,7 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
       <WorkStrip sessionId={sessionId} t={t} controller={controller} state={state} />
       {active && state.screen && (
         <div className="dsh-livechat-screen" data-screen={state.screen}>
-          <span role="status">{t(`screen.${state.screen}`, { service: t(`service.${state.provider ?? 'doubao'}`) })}</span>
+          <span role="status">{t(`screen.${state.screen}`, { service: t(`service.${state.provider ?? 'doubao'}`), rate: state.frameRate ?? 0 })}</span>
           {state.screen !== 'unavailable' && (
             <button type="button"
               data-kind={state.screen === 'sharing' ? 'stop' : undefined}
