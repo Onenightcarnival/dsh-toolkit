@@ -12,8 +12,8 @@
  */
 import type { CaptureOptions } from '../../../voice/src/client/capture.ts'
 import {
-  MAX_WORK_WAIT_MS, SEND_TASK, STOP_TASK, TASK_STATUS,
-  interactionMode, overWebRtc, screenFrameRate, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
+  MAX_WORK_WAIT_MS, SEND_TASK, STOP_COMPUTER, STOP_TASK, TASK_STATUS, USE_COMPUTER,
+  interactionMode, overWebRtc, screenFrameRate, type ComputerEvent, type ComputerMessage, type InteractionMode, type LiveFunctionCall, type LiveStatus, type RecordEntry, type VoiceProvider, type TranscriptEntry, type WorkCommand, type WorkEvent,
   type WorkOrigin, type WorkOutcome, type WorkSnapshot,
 } from '../protocol.ts'
 import { sendMode } from '../instructions.ts'
@@ -96,10 +96,19 @@ export type SessionEvents = Pick<LiveSessionDeps, 'onState' | 'onAudio' | 'onInt
   onUtteranceEnd(role: TranscriptEntry['role']): void
 }
 
+/** A task on the user's computer. */
+export interface ComputerTask {
+  say(message: ComputerMessage): void
+  /** Stop at once; no event follows. */
+  stop(): void
+}
+
 export interface LiveDeps {
   announcement?(event: WorkEvent): string | undefined
   /** @param frameRate - most pictures a second; the desktop helper is given it by the host. */
   createScreen?(frameRate: number): ScreenCapture
+  /** Open a task on the user's computer; the connection takes what the user says. */
+  openComputer?(onEvent: (event: ComputerEvent) => void): ComputerTask
   createCapture(): CaptureLike
   /** @param onIdle - called when queued audio finishes playing. */
   createPlayer(onIdle: () => void): PlayerLike
@@ -161,6 +170,8 @@ export interface LiveCallState {
   readonly screen?: 'off' | 'choosing' | 'sharing' | ScreenFailure
   /** Reply audio is playing. */
   readonly speaking: boolean
+  /** Task on the user's computer: the action it carries out, or the question it waits with. */
+  readonly computer?: { readonly goal: string; readonly action?: string; readonly question?: string }
   /** Latest failure; cleared when a call starts. */
   readonly error?: LiveError
   /** Voice record per session id, in order. */
@@ -193,6 +204,7 @@ export class LiveController implements Observable<LiveCallState> {
   private capture: CaptureLike | undefined
   private player: PlayerLike | undefined
   private screen?: ScreenCapture
+  private computer?: ComputerTask
   private session: SessionLike | undefined
   private pending: Uint8Array[] = []
   private readonly transcriptLoads = new Map<string, Promise<void>>()
@@ -627,6 +639,8 @@ export class LiveController implements Observable<LiveCallState> {
       this.publish({ work: { ...this.state.work, [sessionId]: work } })
       return describeWork(work, call.args.detail === true || call.args.detail === 'true')
     }
+    if (call.name === USE_COMPUTER) return this.useComputer(call.args)
+    if (call.name === STOP_COMPUTER) return this.stopComputer() ? 'Stopped.' : 'No computer work is running.'
     const action: WorkCommand | undefined = call.name === SEND_TASK ? sendMode(call.args.mode) : call.name === STOP_TASK ? 'stop' : undefined
     if (action === undefined) return `Unknown function: ${call.name}`
     const instruction = typeof call.args.instruction === 'string' ? call.args.instruction.trim() : ''
@@ -636,6 +650,54 @@ export class LiveController implements Observable<LiveCallState> {
     this.known.set(sessionId, Math.max(this.known.get(sessionId) ?? 0, work.seq))
     this.publish({ work: { ...this.state.work, [sessionId]: work } })
     return commandReply(action, outcome, work)
+  }
+
+  private useComputer({ goal: said, approval }: Readonly<Record<string, unknown>>): string {
+    const text = typeof said === 'string' ? said.trim() : ''
+    if (text === '') return 'The goal is empty; nothing was taken.'
+    const message = { text, ...(approval === 'yes' || approval === 'no' ? { approval } as const : {}) }
+    if (this.computer !== undefined) {
+      const waits = this.state.computer?.question !== undefined
+      this.computer.say(message)
+      return waits ? 'Passed on to the computer work, which goes on.' : 'Added to the computer work in progress.'
+    }
+    if (this.deps.openComputer === undefined) return 'The computer cannot be operated here.'
+    const task: ComputerTask = this.computer = this.deps.openComputer((event) => { if (this.computer === task) this.onComputer(event) })
+    this.publish({ computer: { goal: text } })
+    task.say(message)
+    return 'Started. The outcome arrives later.'
+  }
+
+  private onComputer({ type, text, action }: ComputerEvent): void {
+    const goal = this.state.computer?.goal ?? ''
+    if (type === 'step' || type === 'ask') {
+      this.publish({ computer: { goal, ...(type === 'ask' ? { question: text } : { action }) } })
+      if (type === 'ask') this.tell(`The computer work waits for the user's answer: ${text}`)
+      return
+    }
+    this.computer = undefined
+    this.publish({ computer: undefined })
+    if (type === 'done') this.tell(`The computer work has ended. ${text}`)
+    else if (type === 'failed') this.tell(`The computer work failed: ${text}`)
+    else this.tell('The user stopped the computer work with the Esc key.')
+  }
+
+  private tell(text: string): void {
+    this.notes.push({ text, announce: true, progress: false })
+    this.flushNotes()
+  }
+
+  /**
+   * Stop the task on the user's computer.
+   * @returns whether one was running.
+   */
+  stopComputer(): boolean {
+    const task = this.computer
+    if (task === undefined) return false
+    this.computer = undefined
+    task.stop()
+    this.publish({ computer: undefined })
+    return true
   }
 
   async shareScreen(): Promise<void> {
@@ -667,6 +729,7 @@ export class LiveController implements Observable<LiveCallState> {
 
   private teardown(): void {
     this.stopSharing()
+    this.stopComputer()
     const { sessionId } = this.state
     const session = this.session
     this.session = undefined
@@ -699,6 +762,7 @@ export class LiveController implements Observable<LiveCallState> {
       delete (next as { provider?: VoiceProvider }).provider
       delete (next as { frameRate?: number }).frameRate
     }
+    if (next.computer === undefined) delete (next as { computer?: unknown }).computer
     if (next.error === undefined) delete (next as { error?: LiveError }).error
     this.state = next
     for (const listener of this.listeners) listener()

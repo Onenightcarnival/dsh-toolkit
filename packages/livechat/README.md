@@ -148,6 +148,23 @@ When the connection fails, the key is not configured or the microphone is unavai
 | Task state and result | Sent as text to the selected voice provider during a call: instruction, messages the user sent in the conversation, latest step, and the agent's final text up to 1500 characters, or 4000 when the user asks for detail |
 | Memory | The latest part of the voice record is sent as text to the selected voice provider again each time a call connects |
 
+## Operating the computer (trial)
+
+GPT-Live on macOS 14 or later can operate the user's own screen after "Computer" is turned on in the settings. The cloud delegation model calls `use_computer` with a goal or `stop_computer`; the host then runs a loop with `gpt-6.1-terra`: a picture of the screen, the next actions, their execution, the next picture.
+
+| Topic | Behavior |
+|---|---|
+| Permissions | Screen Recording and Accessibility, asked for at the first task. macOS lists the app that started the host; restart it after granting |
+| Screen | The display with the mouse pointer when the task begins, scaled to a longest edge of 1600 pixels |
+| Data | Pictures of that display and the goal go to OpenAI over the Responses WebSocket with `store: false`. The plugin stores none |
+| Confirmation | Buttons, menu items and links named after sending, publishing, deleting, paying or installing wait for a spoken yes, by click, Enter or Space. So do Command or Control with Enter or Delete, and Enter in a multi-line text box |
+| User input | The task pauses while the user moves the mouse or types, and goes on after one second |
+| Stop | Esc, "Stop operating", saying so, or hanging up |
+| Limits | One task at a time, 60 turns or 10 minutes |
+| Cost | `gpt-6.1-terra` in Fast mode without reasoning, billed by tokens |
+
+An app that gives macOS no names for its controls gets no confirmation from the plugin; there it depends on the instructions of the model alone. Passwords, payment details and codes are left to the user.
+
 ## Settings
 
 Settings → Voice assistant. A saved change applies to the next call.
@@ -162,6 +179,7 @@ Settings → Voice assistant. A saved change applies to the next call.
 | Cloud delegation model | The model that takes the delegated requests and calls the task functions. GPT-Live offers `gpt-6-luna` (default), `gpt-6-sol` and `gpt-6.3-astra`; Qwen-Audio-Live offers `qwen3.8-flash` (default) and `qwen4-max` |
 | Voice | Voice name saved per provider. Defaults are `Kore` for Gemini Live, `Fola` for Gemini Live Duplex, `zh_female_vv_jupiter_bigtts` for Doubao, `longanlingxin` for Qwen-Omni, `zhixia` for Qwen-Audio-Live and `marin` for GPT Realtime and GPT-Live. Mandarin voices of GPT-Live are `bailin` and `tanyang` |
 | Screen sharing frame rate | Most frames captured and sent a second. GPT-Live offers 1 to 30, 2 by default; a higher rate takes more upload bandwidth, and a slow computer may reach less than a high rate. Doubao is fixed at 2 and Gemini Live Duplex at 1, as their services prescribe. Hidden for services without screen sharing |
+| Computer | GPT-Live on macOS only, off by default. Lets the assistant operate this computer, see [Operating the computer](#operating-the-computer-trial) |
 | Extra instructions | Text appended to the built-in system instruction |
 | Memory | Start calls with the earlier record; on by default |
 
@@ -201,6 +219,7 @@ The `config` field of the plugin entry. Fields marked initial apply while the se
 | `gptLiveBackend` | `gpt-6-luna` | Initial cloud delegation model of GPT-Live |
 | `gptLiveVoice` | `marin` | Initial GPT-Live voice |
 | `gptLiveFrameRate` | `2` | Initial frame rate of a screen shared with GPT-Live, a whole number from 1 to 30 |
+| `gptLiveComputer` | `false` | Whether GPT-Live may operate this computer at first |
 | `apiKeyEnv` | `GOOGLE_API_KEY`, then `GEMINI_API_KEY` | Gemini credential reference |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini API root |
 | `dataDir` | `$DSH_HOME/livechat` | Directory of the settings and the voice records |
@@ -226,6 +245,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`: a subset of the settings fields | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/doubao/key` | `{ key }` | `{ ok }` after storing the key under `doubaoApiKeyEnv` |
 | `WS /api/dsh-livechat/screen/socket` | Authenticated loopback WebSocket | System picker of the desktop client and one JPEG per binary message after selection. Disconnecting ends capture |
+| `WS /api/dsh-livechat/computer/socket` | Same-origin WebSocket upgrade, frames `{ text, approval? }`, the first one the goal | Events `{ type, text, action? }` of one task on the computer. Disconnecting stops it |
 | `WS /api/dsh-livechat/doubao/socket` | Same-origin WebSocket upgrade | Doubao duplex audio, screen frames and session events |
 | `PUT /api/dsh-livechat/gemini/key` | `{ key }` | `{ ok }` after storing the key under the first reference of `apiKeyEnv` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | `{ ok }` after storing the key under `qwenApiKeyEnv` |
@@ -241,7 +261,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`: the task state and its events after `seq`, held up to `wait` ms (at most 25000) until one exists |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`; `action` is `add`, `next`, `replace` or `stop`, `by` is `voice` (default) or `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, geminiDuplexVoice, instructions, restoreMemory }`.
+- `settings` is `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, gptLiveComputer, geminiDuplexVoice, instructions, restoreMemory }`.
 - A record entry is told apart by `kind`: absent for an utterance `{ role, text, time, interrupted? }`; `action` is `{ id, action, text, time, request? }`; `notice` is `{ id, event, text, time, request? }`; `call` is `{ event, time, restored? }`. The `action` of an `action` entry is `start`, `add`, `next`, `replace` or `stop`. `request` is the request id of the entry's conversation message; for `add` and `notice` it is the message that began the task.
 - `work` is `{ phase, origin, instruction, progress, result?, jobs, next?, seq }` with `next` the waiting instructions, `phase` one of `idle`, `running`, `waiting`, `stopping`, `stuck` and `origin` one of `voice`, `screen`. An event is `{ seq, kind, time, text?, speak?, entry? }`; `speak` marks a change the voice assistant tells the user, `entry` is the record entry the event added. `outcome` is `started`, `merged`, `queued`, `replacing`, `none`, `stopping` or `stuck`.
 - The request id of an input the voice assistant hands to a session starts with `dsh-livechat:`; that of a queued or a reassigning message starts with `dsh-livechat:next:` or `dsh-livechat:replace:`, which decides the mark in the conversation.
@@ -275,7 +295,7 @@ Local routes; they accept only same-origin requests with a browser session on a 
 | Helper | Source | Requirement |
 |---|---|---|
 | `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows, Visual Studio 2022 C++ x64 tools and a Windows SDK with C++/WinRT |
-| `lib/dsh-screen-darwin` | `native/capture.m` | macOS, Xcode command line tools |
+| `lib/dsh-screen-darwin` | `native/capture.m`, `native/control.m` | macOS, Xcode command line tools |
 
 `pnpm run build:native` at the repository root compiles the helper of the running platform into `native/bin`, which is not under version control, and runs its self-test. The standalone and Toolkit builds copy the helpers found there and name the missing ones. A client whose helper is missing reports capture as unavailable. Previews and releases carry both helpers. `--self-test` uses a synthetic picture and writes a four-byte little-endian length followed by a JPEG to stdout.
 

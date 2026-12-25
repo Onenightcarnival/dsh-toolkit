@@ -30,6 +30,12 @@ function statusKey(state: LiveCallState): LiveKey {
   return state.speaking ? 'phase.live.speaking' : 'phase.live'
 }
 
+const COMPUTER_ACTIONS = ['click', 'double_click', 'move', 'scroll', 'drag', 'type', 'keypress', 'wait'] as const
+
+function isComputerAction(action: string): action is typeof COMPUTER_ACTIONS[number] {
+  return (COMPUTER_ACTIONS as readonly string[]).includes(action)
+}
+
 function clock(time: number): string {
   return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
 }
@@ -134,6 +140,16 @@ export function LivePanel({ sessionId, useTabInfo, t, controller, jump }: LivePa
         {entries.map((entry, index) => <Row key={'id' in entry ? entry.id : String(index)} entry={entry} t={t} flash={flash} jump={jump} />)}
       </div>
       <WorkStrip sessionId={sessionId} t={t} controller={controller} state={state} />
+      {active && state.computer && (
+        <div className="dsh-livechat-work" data-phase={state.computer.question === undefined ? 'running' : 'waiting'} role="status">
+          <span className="dsh-livechat-work-mark" />
+          <span className="dsh-livechat-work-text" title={state.computer.question ?? state.computer.goal}>
+            {state.computer.question === undefined ? t('computer.running', { goal: state.computer.goal }) : t('computer.waiting', { question: state.computer.question })}
+            {state.computer.action !== undefined && isComputerAction(state.computer.action) && <span className="dsh-livechat-work-detail">{t(`computer.action.${state.computer.action}`)}</span>}
+          </span>
+          <button type="button" data-kind="stop" onClick={() => { controller.stopComputer() }}>{t('computer.stop')}</button>
+        </div>
+      )}
       {active && state.screen && (
         <div className="dsh-livechat-screen" data-screen={state.screen}>
           <span role="status">{t(`screen.${state.screen}`, { service: t(`service.${state.provider ?? 'doubao'}`), rate: state.frameRate ?? 0 })}</span>

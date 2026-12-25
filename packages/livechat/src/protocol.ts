@@ -26,9 +26,13 @@ export const LIVE_GEMINI_KEY_API = '/api/dsh-livechat/gemini/key'
 export const LIVE_GPT_KEY_API = '/api/dsh-livechat/gpt/key'
 export const LIVE_DOUBAO_KEY_API = '/api/dsh-livechat/doubao/key'
 export const LIVE_SCREEN_SOCKET_API = '/api/dsh-livechat/screen/socket'
+/** Same-origin WebSocket of one task on the user's computer: {@link ComputerMessage} frames in, the first one the goal, {@link ComputerEvent} frames out. Closing it stops the task. */
+export const LIVE_COMPUTER_SOCKET_API = '/api/dsh-livechat/computer/socket'
 export const LIVE_DOUBAO_SOCKET_API = '/api/dsh-livechat/doubao/socket'
 export const DOUBAO_MODEL = 'Doubao-Seed-Realtime-1.0'
 export const GPT_LIVE_MODEL = 'gpt-live-1.2'
+/** Model that looks at the screen and chooses the actions of a task on the computer. */
+export const COMPUTER_MODEL = 'gpt-6.1-terra'
 /** Backend models the settings page offers for GPT-Live delegation; the first is the default. */
 export const GPT_LIVE_BACKENDS = ['gpt-6-luna', 'gpt-6-sol', 'gpt-6.3-astra'] as const
 export const GEMINI_DUPLEX_MODEL = 'gemini-live-duplex-1'
@@ -132,6 +136,8 @@ export interface LiveSettings {
   readonly gptLiveVoice: string
   /** Most pictures of a shared screen captured and sent to GPT-Live a second, from 1 to {@link MAX_FRAME_RATE}. */
   readonly gptLiveFrameRate: number
+  /** GPT-Live may operate the user's computer. */
+  readonly gptLiveComputer: boolean
   /** Gemini Live model code, without the `models/` prefix. */
   readonly model: string
   /** Prebuilt voice name. */
@@ -151,7 +157,7 @@ export const DEFAULT_SETTINGS: LiveSettings = {
   qwenWorkspace: '', qwenRegion: 'cn-beijing', qwenVoice: 'longanlingxin',
   qwenLiveBackend: QWEN_LIVE_BACKENDS[0], qwenLiveVoice: 'zhixia',
   gptModel: 'gpt-realtime-2.1', gptVoice: 'marin',
-  gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin', gptLiveFrameRate: 2,
+  gptLiveBackend: GPT_LIVE_BACKENDS[0], gptLiveVoice: 'marin', gptLiveFrameRate: 2, gptLiveComputer: false,
   restoreMemory: true,
 }
 
@@ -231,6 +237,8 @@ export interface LiveStatus {
   readonly providers: Record<VoiceProvider, { configured: boolean; credentials: readonly string[] }>
   /** Whether sessions take tasks in this composition. */
   readonly tasks: boolean
+  /** Whether the host can operate this computer. */
+  readonly computer: boolean
   readonly settings: LiveSettings
 }
 
@@ -396,3 +404,23 @@ export interface LiveFunctionCall {
 export const SEND_TASK = 'send_task'
 export const STOP_TASK = 'stop_task'
 export const TASK_STATUS = 'task_status'
+export const USE_COMPUTER = 'use_computer'
+export const STOP_COMPUTER = 'stop_computer'
+
+/** What the user says to a task on the computer: its goal, an addition, or the answer to its question. */
+export interface ComputerMessage {
+  readonly text: string
+  /** The user allowed or refused the step the task asked about. */
+  readonly approval?: 'yes' | 'no'
+}
+
+/**
+ * `step`: an action is carried out, or the model remarks something. `ask`: the task waits for the user's answer.
+ * `done`, `failed`, `stopped`: the task ended; `stopped` when the user pressed Esc.
+ */
+export interface ComputerEvent {
+  readonly type: 'step' | 'ask' | 'done' | 'failed' | 'stopped'
+  readonly text: string
+  /** Kind of the action of a `step`. */
+  readonly action?: string
+}

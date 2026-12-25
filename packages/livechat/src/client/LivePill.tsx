@@ -25,6 +25,7 @@ export function LivePill({ sessionId, t, controller, openPanel }: LivePillProps)
     <span className="dsh-livechat-pill" role="status">
       <span className="dsh-livechat-pill-dot" />
       <button type="button" className="dsh-livechat-pill-open" onClick={() => { openPanel(sessionId) }}>{t('pill.call')}</button>
+      {state.computer !== undefined && <button type="button" onClick={() => { controller.stopComputer() }}>{t('computer.stop')}</button>}
       {state.screen === 'choosing' && <button type="button" onClick={() => { controller.stopSharing() }}>{t('screen.cancel')}</button>}
       {state.screen === 'sharing' && <button type="button" onClick={() => { controller.stopSharing() }}>{t('screen.stop')}</button>}
       <button type="button" onClick={() => { controller.stop() }}>{t('stop')}</button>

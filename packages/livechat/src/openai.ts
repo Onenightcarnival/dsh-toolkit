@@ -1,5 +1,5 @@
 /** OpenAI on the host: the session a Realtime or a GPT-Live call opens with and the SDP exchange that opens it. */
-import { DISPATCHER_INSTRUCTIONS, liveInstructions, realtimeTools, SCREEN_INSTRUCTIONS } from './instructions.ts'
+import { COMPUTER_DISPATCHER_INSTRUCTIONS, COMPUTER_FUNCTIONS, COMPUTER_VOICE_INSTRUCTIONS, DISPATCHER_INSTRUCTIONS, liveInstructions, realtimeTools, SCREEN_INSTRUCTIONS } from './instructions.ts'
 import { GPT_LIVE_MODEL, type LiveSettings, type MemoryTurn } from './protocol.ts'
 
 export class OpenAIError extends Error {
@@ -46,12 +46,15 @@ const INPUT_ROLES = { user: 'user', model: 'assistant', note: 'developer' } as c
  * @param settings - backend model, voice and extra instructions of the voice model.
  * @param tasks - whether the session's agent takes tasks; declares the task functions.
  * @param memory - earlier conversation turns, oldest first.
+ * @param computer - whether the call may operate the user's computer; declares the computer functions.
  * @returns the `session` field of the call request.
  */
-export function gptLiveSession(settings: LiveSettings, tasks: boolean, memory: readonly MemoryTurn[] = []): Record<string, unknown> {
+export function gptLiveSession(settings: LiveSettings, tasks: boolean, memory: readonly MemoryTurn[] = [], computer = false): Record<string, unknown> {
+  const instructions = [...(tasks ? [DISPATCHER_INSTRUCTIONS] : []), ...(computer ? [COMPUTER_DISPATCHER_INSTRUCTIONS] : [])]
+  const tools = [...(tasks ? realtimeTools() : []), ...(computer ? COMPUTER_FUNCTIONS : [])]
   return {
     model: GPT_LIVE_MODEL,
-    instructions: `${liveInstructions(settings, tasks ? 'delegated' : undefined)}\n\n${SCREEN_INSTRUCTIONS}`,
+    instructions: `${liveInstructions(settings, tasks ? 'delegated' : undefined)}\n\n${SCREEN_INSTRUCTIONS}${computer ? `\n\n${COMPUTER_VOICE_INSTRUCTIONS}` : ''}`,
     audio: { output: { voice: settings.gptLiveVoice } },
     input: memory.map(({ role, text }) => ({
       type: 'message', role: INPUT_ROLES[role], content: [{ type: role === 'model' ? 'output_text' : 'input_text', text }],
@@ -60,7 +63,7 @@ export function gptLiveSession(settings: LiveSettings, tasks: boolean, memory: r
       type: 'responses',
       responses: {
         model: settings.gptLiveBackend,
-        ...(tasks ? { instructions: DISPATCHER_INSTRUCTIONS, tools: realtimeTools(), tool_choice: 'auto', parallel_tool_calls: false } : {}),
+        ...(tools.length > 0 ? { instructions: instructions.join('\n\n'), tools, tool_choice: 'auto', parallel_tool_calls: false } : {}),
       },
     },
   }

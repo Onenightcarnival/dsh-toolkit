@@ -62,8 +62,10 @@ export function normalizeSettings(input: unknown, defaults: LiveSettings): LiveS
   }
   const restoreMemory = raw.restoreMemory ?? defaults.restoreMemory
   if (typeof restoreMemory !== 'boolean') throw new SettingsError('restoreMemory', 'restoreMemory must be a boolean')
+  const gptLiveComputer = raw.gptLiveComputer ?? defaults.gptLiveComputer
+  if (typeof gptLiveComputer !== 'boolean') throw new SettingsError('gptLiveComputer', 'gptLiveComputer must be a boolean')
   return {
-    provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory, gptLiveFrameRate,
+    provider, doubaoMode, qwenRegion, qwenWorkspace, restoreMemory, gptLiveFrameRate, gptLiveComputer,
     doubaoVoice: token('doubaoVoice', raw.doubaoVoice ?? defaults.doubaoVoice),
     qwenVoice: token('qwenVoice', raw.qwenVoice ?? defaults.qwenVoice),
     qwenLiveBackend: token('qwenLiveBackend', raw.qwenLiveBackend ?? defaults.qwenLiveBackend),

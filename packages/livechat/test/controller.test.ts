@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { CaptureOptions } from '../../voice/src/client/capture.ts'
 import { EXCHANGE_IDLE_MS, isSpeech, LiveController, PROGRESS_NOTE_MS, USER_QUIET_MS, type LiveDeps, type SessionEvents, type SessionLike, type SpeechEntry } from '../src/client/controller.ts'
 import {
-  DEFAULT_SETTINGS, type LiveStatus, type RecordEntry, type WorkCommand, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
+  DEFAULT_SETTINGS, type ComputerEvent, type ComputerMessage, type LiveStatus, type RecordEntry, type WorkCommand, type WorkEvent, type WorkEventKind, type WorkOrigin, type WorkOutcome,
   type WorkSnapshot,
 } from '../src/protocol.ts'
 
@@ -20,6 +20,7 @@ const STATUS: LiveStatus = {
     qwenlive: { configured: false, credentials: ['DASHSCOPE_API_KEY'] },
   },
   tasks: true,
+  computer: false,
   settings: DEFAULT_SETTINGS,
 }
 
@@ -845,6 +846,47 @@ test('a call captures and sends the shared screen at one rate: the prescribed on
     assert.equal(h.controller.getSnapshot().frameRate, undefined)
   }
   assert.deepEqual(rates, [['doubao', 2, 2], ['geminiduplex', 1, 1], ['gptlive', 5, 5]])
+})
+
+test('computer work starts by function, passes on answers, announces its outcome and ends with the call', async () => {
+  const said: ComputerMessage[] = []
+  let tell!: (event: ComputerEvent) => void
+  let stops = 0
+  let opened = 0
+  const h = harness({
+    status: async () => ({ ...STATUS, settings: { ...DEFAULT_SETTINGS, provider: 'gptlive', gptLiveComputer: true } }),
+    openComputer: (onEvent) => {
+      opened += 1
+      tell = onEvent
+      return { say: (message) => { said.push(message) }, stop: () => { stops += 1 } }
+    },
+  })
+  const c = h.controller
+  await c.start('s1')
+  h.events().onState('live')
+  const use = async (args: Record<string, unknown>, name = 'use_computer'): Promise<void> => {
+    h.events().onFunctionCall({ id: name, name, args })
+    await h.settle()
+  }
+  await use({ goal: '打开备忘录', approval: 'none' })
+  assert.deepEqual(c.getSnapshot().computer, { goal: '打开备忘录' })
+  tell({ type: 'step', text: '', action: 'click' })
+  assert.equal(c.getSnapshot().computer?.action, 'click')
+  tell({ type: 'ask', text: '发送？' })
+  assert.equal(c.getSnapshot().computer?.question, '发送？')
+  await use({ goal: '可以', approval: 'yes' })
+  assert.deepEqual([said, opened], [[{ text: '打开备忘录' }, { text: '可以', approval: 'yes' }], 1])
+  tell({ type: 'done', text: '好了。' })
+  assert.equal(c.getSnapshot().computer, undefined)
+  assert.deepEqual(told(h).filter(line => line.startsWith('note')), ['note!:The computer work waits for the user\'s answer: 发送？', 'note!:The computer work has ended. 好了。'])
+  await use({}, 'stop_computer')
+  assert.equal(stops, 0)
+  await use({ goal: '再来' })
+  await use({}, 'stop_computer')
+  assert.equal(stops, 1)
+  await use({ goal: '最后一次' })
+  c.stop()
+  assert.equal(stops, 2)
 })
 
 test('screen denial leaves the call running and never starts another capture automatically', async () => {

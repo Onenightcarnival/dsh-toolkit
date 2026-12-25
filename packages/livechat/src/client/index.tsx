@@ -18,6 +18,7 @@ import { LivePanel } from './LivePanel.tsx'
 import { LivePill } from './LivePill.tsx'
 import { LiveSession, type SocketLike } from './live-session.ts'
 import { DoubaoSession } from './doubao-session.ts'
+import { ComputerLink } from './computer-link.ts'
 import { HelperScreen } from './helper-screen.ts'
 import { DisplayCapture } from './screen.ts'
 import { QwenLiveSession } from './qwen-live-session.ts'
@@ -181,6 +182,7 @@ export function apply(ctx: ClientContext): void {
       }
     },
     createScreen: helperDesktop ? () => new HelperScreen() : displayCapture,
+    openComputer: onEvent => new ComputerLink(onEvent),
     createCapture: () => new MicCapture(),
     createPlayer: onIdle => new PcmPlayer(onIdle),
     createSession: (events, provider, frameRate) => {

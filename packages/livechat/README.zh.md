@@ -148,6 +148,23 @@
 | 任务状态与结果 | 通话期间以文本发送到所选语音服务：指令、用户在主区发送的消息、最新一步，以及智能体的最终回复（至多 1500 字符，用户追问详情时至多 4000 字符） |
 | 记忆 | 每次接通时，最近的语音记录以文本再次发送到所选语音服务 |
 
+## 操作电脑（试用）
+
+在 macOS 14 及以上，设置中开启「操作电脑」后，GPT-Live 可以操作用户的屏幕。云端委派模型以目标调用 `use_computer`，或调用 `stop_computer`；宿主随后用 `gpt-6.1-terra` 循环执行：截图、给出下一组动作、执行、再截图。
+
+| 主题 | 行为 |
+|---|---|
+| 权限 | 「屏幕录制」和「辅助功能」，首次操作时请求。macOS 列出的是启动宿主的应用，授权后需重启该应用 |
+| 屏幕 | 任务开始时指针所在的显示器，最长边缩放到 1600 像素 |
+| 数据 | 该显示器的截图和目标经 Responses WebSocket 发送至 OpenAI，使用 `store: false`。插件不保存截图 |
+| 确认 | 名称涉及发送、发布、删除、付款或安装的按钮、菜单项和链接，无论点击、回车还是空格触发，都等待用户口头同意。Command 或 Control 加回车或删除键、多行文本框中的回车同样需要同意 |
+| 用户操作 | 用户移动鼠标或打字时暂停，停手 1 秒后继续 |
+| 停止 | 按 Esc、点击「停止操作」、口头要求或挂断 |
+| 限制 | 同时只运行一个任务，最多 60 轮或 10 分钟 |
+| 费用 | `gpt-6.1-terra` 的 Fast 模式，不思考，按 token 计费 |
+
+应用未向 macOS 提供控件名称时，插件无法识别需要确认的按钮，只依靠对模型的指令。密码、付款信息和验证码由用户自行输入。
+
 ## 设置
 
 「设置 → 语音助手」。保存后下次通话生效。
@@ -162,6 +179,7 @@
 | 云端委派模型 | 接收委派请求并调用任务函数的模型。GPT-Live 可选 `gpt-6-luna`（默认）、`gpt-6-sol` 或 `gpt-6.3-astra`，Qwen-Audio-Live 可选 `qwen3.8-flash`（默认）或 `qwen4-max` |
 | 音色 | 按服务保存，Gemini Live 默认 `Kore`，Gemini Live Duplex 默认 `Fola`，豆包默认 `zh_female_vv_jupiter_bigtts`，Qwen-Omni 默认 `longanlingxin`，Qwen-Audio-Live 默认 `zhixia`，GPT Realtime 和 GPT-Live 默认 `marin`。GPT-Live 的普通话音色为 `bailin`、`tanyang` |
 | 屏幕共享帧率 | 每秒采集和发送的最高帧数。GPT-Live 可选 1 至 30，默认 2，帧率越高占用的上行带宽越多，电脑性能不足时可能达不到所选的高帧率。豆包固定为 2，Gemini Live Duplex 固定为 1，由服务规定。不支持屏幕共享的服务不显示此项 |
+| 操作电脑 | 仅限 macOS 上的 GPT-Live，默认关闭。允许助手操作这台电脑，见[操作电脑](#操作电脑试用) |
 | 附加指令 | 追加在内置系统指令之后的文本 |
 | 记忆 | 接通时带上之前的记录，默认开启 |
 
@@ -201,6 +219,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `gptLiveBackend` | `gpt-6-luna` | 初始 GPT-Live 云端委派模型 |
 | `gptLiveVoice` | `marin` | 初始 GPT-Live 音色 |
 | `gptLiveFrameRate` | `2` | 初始 GPT-Live 屏幕共享帧率，取 1 至 30 的整数 |
+| `gptLiveComputer` | `false` | 初始是否允许 GPT-Live 操作这台电脑 |
 | `apiKeyEnv` | `GOOGLE_API_KEY`，其次 `GEMINI_API_KEY` | Gemini 密钥的凭证引用 |
 | `baseURL` | `https://generativelanguage.googleapis.com` | Gemini 接口根地址 |
 | `dataDir` | `$DSH_HOME/livechat` | 设置与语音记录所在目录 |
@@ -226,6 +245,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `GET` / `PUT /api/dsh-livechat/settings` | `PUT`：设置字段的子集 | `{ ok, settings }` |
 | `PUT /api/dsh-livechat/doubao/key` | `{ key }` | 写入 `doubaoApiKeyEnv` 对应的凭证后返回 `{ ok }` |
 | `WS /api/dsh-livechat/screen/socket` | 本机已认证 WebSocket | 桌面客户端的系统选择器，选定后每条二进制消息含一帧 JPEG。断开即停止 |
+| `WS /api/dsh-livechat/computer/socket` | 同源 WebSocket 升级，消息为 `{ text, approval? }`，首条为目标 | 一次电脑操作的事件 `{ type, text, action? }`。断开即停止 |
 | `WS /api/dsh-livechat/doubao/socket` | 同源 WebSocket 升级 | 豆包双向语音、画面与会话事件 |
 | `PUT /api/dsh-livechat/gemini/key` | `{ key }` | 写入 `apiKeyEnv` 的首个引用后返回 `{ ok }` |
 | `PUT /api/dsh-livechat/qwen/key` | `{ key }` | 写入 `qwenApiKeyEnv` 指定的凭证后返回 `{ ok }` |
@@ -241,7 +261,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | `GET /api/dsh-livechat/work?session=<id>&after=<seq>&wait=<ms>` | — | `{ ok, work, events }`：任务状态与 `seq` 之后的事件；没有新事件时至多等待 `wait` 毫秒（上限 25000） |
 | `POST /api/dsh-livechat/work` | `{ session, action, instruction?, by? }`，`action` 取 `add`、`next`、`replace` 或 `stop`，`by` 取 `voice`（默认）或 `screen` | `{ ok, work, events: [], outcome }` |
 
-- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, geminiDuplexVoice, instructions, restoreMemory }`。
+- `settings` 为 `{ provider, model, voice, qwenWorkspace, qwenRegion, qwenVoice, qwenLiveBackend, qwenLiveVoice, doubaoMode, doubaoVoice, gptModel, gptVoice, gptLiveBackend, gptLiveVoice, gptLiveFrameRate, gptLiveComputer, geminiDuplexVoice, instructions, restoreMemory }`。
 - 记录条目按 `kind` 区分：缺省为语音 `{ role, text, time, interrupted? }`；`action` 为 `{ id, action, text, time, request? }`；`notice` 为 `{ id, event, text, time, request? }`；`call` 为 `{ event, time, restored? }`。`action` 条目的 `action` 取 `start`、`add`、`next`、`replace` 或 `stop`。`request` 是对应对话消息的请求标识，`add` 与 `notice` 取开始该任务的消息。
 - `work` 为 `{ phase, origin, instruction, progress, result?, jobs, next?, seq }`，`next` 是等候的指令，`phase` 取 `idle`、`running`、`waiting`、`stopping`、`stuck`，`origin` 取 `voice` 或 `screen`。事件为 `{ seq, kind, time, text?, speak?, entry? }`；`speak` 表示语音助手向用户播报，`entry` 是该事件写入语音记录的条目。`outcome` 取 `started`、`merged`、`queued`、`replacing`、`none`、`stopping`、`stuck`。
 - 语音助手交给会话的输入，请求标识以 `dsh-livechat:` 开头；做完再做与取消重派的消息以 `dsh-livechat:next:`、`dsh-livechat:replace:` 开头，主区的标记据此显示。
@@ -275,7 +295,7 @@ Gemini Live Duplex 使用 WebRTC 和 [Live Interactions API](https://ai.google.d
 | 组件 | 源码 | 构建要求 |
 |---|---|---|
 | `lib/dsh-screen-win32-x64.exe` | `native/capture.cpp` | Windows，Visual Studio 2022 C++ x64 工具和含 C++/WinRT 的 Windows SDK |
-| `lib/dsh-screen-darwin` | `native/capture.m` | macOS，Xcode 命令行工具 |
+| `lib/dsh-screen-darwin` | `native/capture.m`、`native/control.m` | macOS，Xcode 命令行工具 |
 
 在仓库根目录运行 `pnpm run build:native`，将当前平台的组件编译到 `native/bin` 并自检，该目录不入库。独立包与 Toolkit 的构建复制其中已有的组件，并列出缺少的组件。缺少对应组件的客户端显示采集不可用。预览包和正式包含两个组件。`--self-test` 使用合成画面，向标准输出写入 4 字节小端长度与 JPEG。
 

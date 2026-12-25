@@ -3,7 +3,7 @@
  *
  * Each record is a little-endian 32-bit byte count followed by one JPEG. End of input on stdin ends the capture.
  * The exit code tells how it ended, see `Ending`. `--frame-rate <n>` captures at most n frames a second.
- * `--self-test` writes one synthetic frame.
+ * `--self-test` writes one synthetic frame. `--control` operates the computer, see control.m.
  */
 #import <AppKit/AppKit.h>
 #import <CoreImage/CoreImage.h>
@@ -18,6 +18,9 @@ static NSTimeInterval gFrameInterval = 0.5;
 /** An unchanged picture is written again after this time. */
 static const NSTimeInterval kRefreshInterval = 5;
 static const NSUInteger kMaxFrameBytes = 1024 * 1024;
+
+/** Computer control; never returns. */
+void runControl(void);
 
 /** Time a capture has to stop before the process ends. */
 static const int64_t kStopping = 300 * NSEC_PER_MSEC;
@@ -219,6 +222,7 @@ int main(int argc, const char *argv[]) {
     @autoreleasepool {
         signal(SIGPIPE, SIG_IGN);
         if (argc > 1 && strcmp(argv[1], "--self-test") == 0) selfTest();
+        if (argc > 1 && strcmp(argv[1], "--control") == 0) runControl();
         if (argc > 2 && strcmp(argv[1], "--frame-rate") == 0 && atoi(argv[2]) > 0) gFrameInterval = 1.0 / atoi(argv[2]);
         if (@available(macOS 14.0, *)) {
             [NSThread detachNewThreadWithBlock:^{

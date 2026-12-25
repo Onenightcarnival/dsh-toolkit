@@ -10,16 +10,16 @@ import { fileURLToPath } from 'node:url'
 import { HELPER_DIR, HELPERS } from './helpers.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
-const SOURCES = { win32: 'capture.cpp', darwin: 'capture.m' }
+const SOURCES = { win32: ['capture.cpp'], darwin: ['capture.m', 'control.m'] }
 
 /** Universal binary; macOS before 14 starts it and is told that the system picker is unavailable. */
 function compileMac(out) {
   mkdirSync(out, { recursive: true })
   const file = join(out, HELPERS.darwin)
-  const frameworks = ['AppKit', 'CoreImage', 'CoreMedia', 'CoreVideo', 'ImageIO', 'ScreenCaptureKit'].flatMap(name => ['-framework', name])
+  const frameworks = ['AppKit', 'Carbon', 'CoreImage', 'CoreMedia', 'CoreVideo', 'ImageIO', 'ScreenCaptureKit'].flatMap(name => ['-framework', name])
   execFileSync('xcrun', [
     'clang', '-fobjc-arc', '-O2', '-Wall', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=12.3',
-    join(here, 'capture.m'), ...frameworks, '-o', file,
+    ...SOURCES.darwin.map(name => join(here, name)), ...frameworks, '-o', file,
   ], { stdio: 'inherit' })
   return file
 }
@@ -77,8 +77,8 @@ export function compileHelper() {
 export function refreshHelper() {
   if (HELPERS[process.platform] === undefined) return undefined
   const file = join(HELPER_DIR, HELPERS[process.platform])
-  const source = join(here, SOURCES[process.platform])
-  return existsSync(file) && statSync(file).mtimeMs >= statSync(source).mtimeMs ? file : compileHelper()
+  const changed = Math.max(...SOURCES[process.platform].map(name => statSync(join(here, name)).mtimeMs))
+  return existsSync(file) && statSync(file).mtimeMs >= changed ? file : compileHelper()
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

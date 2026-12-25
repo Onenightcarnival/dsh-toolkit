@@ -1,7 +1,7 @@
 /** Settings section of the voice assistant: key state, model, voice, extra instructions and memory. */
 import { useEffect, useId, useState } from 'react'
 import type { ReactElement } from 'react'
-import { DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_LIVE_BACKENDS, QWEN_LIVE_MODEL, QWEN_MODEL, FRAME_RATES, MAX_INSTRUCTIONS_CHARS, interactionMode, prescribesFrameRate, screenFrameRate, takesScreen, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
+import { COMPUTER_MODEL, DEFAULT_SETTINGS, DOUBAO_MODEL, GEMINI_DUPLEX_MODEL, GPT_LIVE_BACKENDS, GPT_LIVE_MODEL, QWEN_LIVE_BACKENDS, QWEN_LIVE_MODEL, QWEN_MODEL, FRAME_RATES, MAX_INSTRUCTIONS_CHARS, interactionMode, prescribesFrameRate, screenFrameRate, takesScreen, type LiveSettings, type LiveStatus, type VoiceProvider } from '../protocol.ts'
 import type { LiveApi } from './api.ts'
 import type { Translate } from './locales.ts'
 
@@ -42,6 +42,7 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
   const backendId = useId()
   const voiceId = useId()
   const frameRateId = useId()
+  const computerId = useId()
   const instructionsId = useId()
   const memoryId = useId()
 
@@ -190,6 +191,15 @@ export function LiveSettingsPage({ t, api }: LiveSettingsPageProps): ReactElemen
           <span id={`${frameRateId}-hint`} className="dsh-livechat-settings-hint">
             {fixedRate ? t('settings.frameRate.fixed') : t('settings.frameRate.hint', { rate: DEFAULT_SETTINGS.gptLiveFrameRate })}
           </span>
+        </div>}
+        {provider === 'gptlive' && status.computer && <div className="dsh-livechat-settings-row">
+          <label htmlFor={computerId}>{t('settings.computer')}</label>
+          <span className="dsh-livechat-settings-check">
+            <input id={computerId} type="checkbox" checked={draft.gptLiveComputer} aria-describedby={`${computerId}-hint`}
+              onChange={(event) => { edit({ gptLiveComputer: event.target.checked }) }} />
+            {t('settings.computer.label')}
+          </span>
+          <span id={`${computerId}-hint`} className="dsh-livechat-settings-hint">{t('settings.computer.hint', { model: COMPUTER_MODEL })}</span>
         </div>}
         <div className="dsh-livechat-settings-row" data-top="true">
           <label htmlFor={instructionsId}>{t('settings.instructions')}</label>

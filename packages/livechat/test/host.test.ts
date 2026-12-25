@@ -303,6 +303,21 @@ test('the frame rate of GPT-Live is a whole number within its range, and older s
   for (const gptLiveFrameRate of [0, 31, 2.5, '5', Number.NaN]) assert.throws(() => normalizeSettings({ gptLiveFrameRate }, DEFAULTS), SettingsError)
 })
 
+test('a GPT-Live session gets the computer functions only when the call may operate the computer', async () => {
+  const { gptLiveSession } = await import('../src/openai.ts')
+  assert.equal(DEFAULTS.gptLiveComputer, false)
+  assert.throws(() => normalizeSettings({ gptLiveComputer: 'yes' }, DEFAULTS), SettingsError)
+  const settings = normalizeSettings({ provider: 'gptlive', gptLiveComputer: true }, DEFAULTS)
+  const names = (tasks: boolean, computer: boolean): string[] | undefined => {
+    const { responses } = gptLiveSession(settings, tasks, [], computer).delegation as { responses: { tools?: Array<{ name: string }> } }
+    return responses.tools?.map(tool => tool.name)
+  }
+  assert.deepEqual(names(true, true), ['send_task', 'stop_task', 'task_status', 'use_computer', 'stop_computer'])
+  assert.deepEqual(names(true, false), ['send_task', 'stop_task', 'task_status'])
+  assert.deepEqual(names(false, true), ['use_computer', 'stop_computer'])
+  assert.equal(names(false, false), undefined)
+})
+
 test('a GPT-Live session delegates to the backend model, which holds the functions, and opens with the memory', async () => {
   const { gptLiveSession } = await import('../src/openai.ts')
   const settings = normalizeSettings({ provider: 'gptlive', gptLiveVoice: 'bailin', instructions: '说中文。' }, DEFAULTS)

@@ -18,14 +18,17 @@ import { duplexAnswer, duplexSession } from './gemini-duplex.ts'
 import { errorMessage, isLoopbackRequest, readJsonBody, writeJson } from './http.ts'
 import { gptLiveAnswer, gptLiveSession, OpenAIError, realtimeAnswer, realtimeSession } from './openai.ts'
 import {
-  DEFAULT_SETTINGS, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_LIVE_SOCKET_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
+  COMPUTER_MODEL, DEFAULT_SETTINGS, LIVE_COMPUTER_SOCKET_API, LIVE_DOUBAO_KEY_API, LIVE_DOUBAO_SOCKET_API, LIVE_GEMINI_DUPLEX_SDP_API, LIVE_GEMINI_KEY_API, LIVE_GPT_KEY_API, LIVE_GPT_LIVE_SDP_API, LIVE_GPT_SDP_API, LIVE_QWEN_KEY_API, LIVE_QWEN_LIVE_SOCKET_API, LIVE_QWEN_SOCKET_API, LIVE_SCREEN_SOCKET_API, LIVE_SETTINGS_API, LIVE_STATUS_API,
   LIVE_TOKEN_API, LIVE_TRANSCRIPT_API, LIVE_WORK_API, MAX_MEMORY_BODY_BYTES, MAX_WORK_INSTRUCTION, MAX_WORK_WAIT_MS, memoryInput, openingRequest, screenFrameRate, takesScreen,
-  type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
+  type ComputerMessage, type LiveFailure, type LiveFailureCode, type LiveSettings, type LiveSettingsResponse, type LiveStatus,
   type LiveToken, type SdpAnswer, type LiveTranscriptResponse, type LiveWorkResponse,
 } from './protocol.ts'
 import { qwenLiveSetup, qwenSetup, qwenSocketURL } from './qwen.ts'
 import { relayError, relayRealtime } from './realtime-relay.ts'
 import { nativeScreen } from './native-screen.ts'
+import { COMPUTER_INSTRUCTIONS, COMPUTER_TOOLS, ComputerRun } from './computer.ts'
+import { computerAvailable, HelperDriver } from './computer-driver.ts'
+import { ResponsesModel, responsesURL } from './computer-model.ts'
 import { normalizeSettings, SettingsError, SettingsStore } from './settings.ts'
 import { TranscriptError, TranscriptStore } from './transcripts.ts'
 import { WorkError, WorkTracker, type SessionEvent } from './work.ts'
@@ -70,6 +73,8 @@ export interface Config {
   gptLiveVoice?: string
   /** Initial frame rate of a screen shared with GPT-Live, from 1 to 30. Default `2`. */
   gptLiveFrameRate?: number
+  /** Whether GPT-Live may operate this computer at first. Default `false`. */
+  gptLiveComputer?: boolean
   /** Gemini API root. Default `https://generativelanguage.googleapis.com`. */
   baseURL?: string
   /** Data directory holding settings.json and transcripts. Default `$DSH_HOME/livechat`. */
@@ -156,6 +161,13 @@ function parseObject(text: string): Record<string, unknown> {
   }
 }
 
+/** What the user says to a task on the computer; undefined for a malformed frame. */
+function computerMessage(text: string): ComputerMessage | undefined {
+  const { text: said, approval } = parseObject(text)
+  if (typeof said !== 'string' || said.trim() === '' || said.length > MAX_WORK_INSTRUCTION) return undefined
+  return { text: said.trim(), ...(approval === 'yes' || approval === 'no' ? { approval } : {}) }
+}
+
 function toRouteError(error: unknown): RouteError {
   if (error instanceof RouteError) return error
   if (error instanceof SettingsError || error instanceof TranscriptError) return new RouteError(400, 'invalid', error.message)
@@ -183,6 +195,7 @@ function initialSettings(config: Config | undefined): LiveSettings {
       gptLiveBackend: config?.gptLiveBackend,
       gptLiveVoice: config?.gptLiveVoice,
       gptLiveFrameRate: config?.gptLiveFrameRate,
+      gptLiveComputer: config?.gptLiveComputer,
       model: config?.model,
       geminiDuplexVoice: config?.geminiDuplexVoice,
       voice: config?.voice,
@@ -314,7 +327,7 @@ function applyImpl(ctx: Context, config?: Config): void {
       gpt: { configured: gpt !== undefined, credentials: gptCredentials },
       gptlive: { configured: gpt !== undefined, credentials: gptCredentials },
     }
-    return { ok: true, ...providers[settings.provider], providers, tasks: tasksAvailable(), settings }
+    return { ok: true, ...providers[settings.provider], providers, tasks: tasksAvailable(), computer: computerAvailable(), settings }
   })
 
   route(LIVE_SETTINGS_API, 'settings', async (req): Promise<LiveSettingsResponse> => {
@@ -416,6 +429,44 @@ function applyImpl(ctx: Context, config?: Config): void {
     else browser.close(1000, 'unavailable')
   })
 
+  /** Whether a call with these settings may operate this computer. */
+  const operatesComputer = (settings: LiveSettings): boolean => settings.provider === 'gptlive' && settings.gptLiveComputer && computerAvailable()
+  /** One task at a time has the mouse and the keyboard. */
+  let operating: WebSocket | undefined
+  socketRoute(LIVE_COMPUTER_SOCKET_API, 'computer', (browser, settings) => {
+    if (!operatesComputer(settings)) { relayError(browser, 'operating the computer is turned off'); return }
+    if (operating !== undefined) { relayError(browser, 'another task is operating the computer'); return }
+    operating = browser
+    let run: ComputerRun | undefined
+    const early: ComputerMessage[] = []
+    browser.once('close', () => {
+      operating = undefined
+      run?.stop()
+    })
+    browser.on('message', (data: Buffer) => {
+      const message = computerMessage(data.toString())
+      if (message === undefined) { relayError(browser, 'invalid message'); return }
+      if (run !== undefined) { run.say(message); return }
+      if (early.push(message) > 1) return
+      withKey(browser, 'computer', gptCredential, (key) => {
+        run = new ComputerRun({
+          driver: new HelperDriver(() => { run?.stop() }),
+          model: new ResponsesModel(responsesURL(openaiBaseURL), key, { model: COMPUTER_MODEL, instructions: COMPUTER_INSTRUCTIONS, tools: COMPUTER_TOOLS, reasoning: { effort: 'none' }, service_tier: 'fast', truncation: 'auto' }),
+          report: (event) => {
+            if (browser.readyState !== WebSocket.OPEN) return
+            browser.send(JSON.stringify(event))
+            if (event.type !== 'step' && event.type !== 'ask') browser.close(1000)
+          },
+          now: () => Date.now(),
+          delay: async (ms) => { await new Promise<void>((resolve) => { setTimeout(resolve, ms) }) },
+        })
+        const [goal, ...rest] = early
+        void run.start((goal as ComputerMessage).text)
+        for (const said of rest) run.say(said)
+      })
+    })
+  })
+
   /** A route that exchanges the browser's SDP offer for the answer of a call. */
   const sdpRoute = (
     path: string, provider: LiveSettings['provider'], label: string, references: readonly string[],
@@ -436,7 +487,7 @@ function applyImpl(ctx: Context, config?: Config): void {
   sdpRoute(LIVE_GPT_SDP_API, 'gpt', 'OpenAI Realtime', gptCredentials, async (settings, key, offer) =>
     ({ sdp: await realtimeAnswer(fetch, openaiBaseURL, key, realtimeSession(settings, tasksAvailable()), offer) }))
   sdpRoute(LIVE_GPT_LIVE_SDP_API, 'gptlive', 'OpenAI GPT-Live', gptCredentials, async (settings, key, offer, body) =>
-    ({ sdp: await gptLiveAnswer(fetch, openaiBaseURL, key, gptLiveSession(settings, tasksAvailable(), memoryInput(body.memory)), offer) }))
+    ({ sdp: await gptLiveAnswer(fetch, openaiBaseURL, key, gptLiveSession(settings, tasksAvailable(), memoryInput(body.memory), operatesComputer(settings)), offer) }))
   sdpRoute(LIVE_GEMINI_DUPLEX_SDP_API, 'geminiduplex', 'Gemini Live Duplex', credentials, async (settings, key, offer, body) =>
     await duplexAnswer(fetch, baseURL, key, typeof body.call === 'string' ? body.call : duplexSession(settings, tasksAvailable(), memoryInput(body.memory)), offer))
 
