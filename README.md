@@ -27,7 +27,8 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 
 | Toolkit version | dsh runtime |
 |---|---|
-| 0.10.2+ | `>=0.3.0-rc.1 <0.4.0-0` (built and tested with `0.3.0-rc.3`) |
+| 0.11.0+ | `>=0.4.0-rc.1 <0.5.0-0` (built and tested with `0.4.0-rc.1`) |
+| 0.10.2 – 0.10.4 | `>=0.3.0-rc.1 <0.4.0-0` (built and tested with `0.3.0-rc.3`) |
 | 0.10.1 | `0.3.0-rc.2` |
 | 0.10.0 | `0.3.0-rc.1` |
 | 0.9.8 – 0.9.15 | `0.2.2-rc.5` |
@@ -42,7 +43,7 @@ Plugins for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 
 | 0.6.x | `0.1.7-rc.2` |
 | 0.5.x | `0.1.5-rc.2` |
 
-The bundle and all standalone plugins share one `engines.dsh` range. It includes 0.3.x from rc.1 onward, including prereleases of later patches, and excludes all 0.4.0 prereleases.
+The bundle and all standalone plugins share one `engines.dsh` range. It includes 0.4.x from rc.1 onward, including prereleases of later patches, and excludes the 0.4.0 alphas, the 0.3.x line and all 0.5.0 prereleases.
 
 ## Installation
 

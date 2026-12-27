@@ -26,7 +26,7 @@ const STYLE_ID = 'dsh-html/styles'
 const SIDEBAR_VIEWER_PRIORITY = 10
 
 /** Services required before the preview registers. */
-export const inject = ['slots', 'locale', 'documentPreviews', 'remote', 'remote.workspaceFiles', 'configForms', 'sessions', 'resources']
+export const inject = ['slots', 'locale', 'documentPreviews', 'remote', 'remote:workspaceFiles', 'configForms', 'sessions', 'resources']
 
 interface Observable<T> {
   getSnapshot(): T
@@ -60,7 +60,7 @@ interface Services {
   }
   remote: {
     workspaceFiles: {
-      readBytes(sessionId: string, path: string, options: { baseFile: string }, signal: AbortSignal): ReturnType<ReadRelated>
+      readBytes(sessionId: string, location: { path: string; hostId?: string }, options: { baseFile: string }, signal: AbortSignal): ReturnType<ReadRelated>
     }
   }
   configForms: { developerTools: { enabled: Observable<boolean> } }
@@ -142,8 +142,8 @@ export function apply(ctx: ClientContext): void {
   const interactivePreview = services.configForms.developerTools.enabled
   const injected: HtmlEditorInjected = {
     tabStore: store,
-    readRelated: (sessionId, relativePath, baseFile, signal) =>
-      services.remote.workspaceFiles.readBytes(sessionId, relativePath, { baseFile }, signal),
+    readRelated: (sessionId, relativePath, baseFile, signal, hostId) =>
+      services.remote.workspaceFiles.readBytes(sessionId, hostId === undefined ? { path: relativePath } : { hostId, path: relativePath }, { baseFile }, signal),
     quote: (sessionId, text, summary) => {
       const scope = services.sessions.scope(sessionId)
       const conversation = scope?.get('conversation')

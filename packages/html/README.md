@@ -69,6 +69,8 @@ Both documents run in an opaque-origin iframe with `sandbox="allow-scripts"` and
 | Local images `<img src>` | Inlined as `data:` URLs | Inlined as `data:` URLs |
 | Link `href`, `<iframe>`, `<object>`, `<embed>` | Removed | Kept |
 
+A file on an execution host and its local dependencies are read from that host; such a file is previewed and quoted, not written.
+
 Local dependencies are read by path relative to the source file's directory, and their changes are watched. Only classic scripts (`.js`), stylesheets (`.css`) and images (png, jpg, gif, webp, avif, svg, ico, bmp) declared directly in the markup are handled; ES modules, CSS `url()` / `@import`, runtime `fetch` and dependencies of documents with `<base href>` are not. Limits: 64 dependencies, 4 MiB each, 32 MiB in total; a failed script or stylesheet read fails the preview, a failed image read skips the image.
 
 ## Source mapping

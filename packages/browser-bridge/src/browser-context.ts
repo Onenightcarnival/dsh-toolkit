@@ -17,7 +17,7 @@ import { createUserMessage, type ContextFormed, type UserMessage } from '@deepse
 /** Message source kind owned by this package; snapshots supersede by it. */
 export const BROWSER_CONTEXT_KIND = 'browser-page'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     [BROWSER_CONTEXT_KIND]: { kind: typeof BROWSER_CONTEXT_KIND } & ContextFormed
   }

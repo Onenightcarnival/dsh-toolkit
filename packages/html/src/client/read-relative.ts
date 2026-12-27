@@ -18,25 +18,28 @@ export interface RelatedFile extends RelativeFile {
  * @param relativePath - decoded dependency path.
  * @param baseFile - the HTML file's path, as the tab address carries it.
  * @param signal - cancellation.
+ * @param hostId - execution host that holds the file; absent for this machine.
  * @returns the complete-byte result, including declared failures.
  */
-export type ReadRelated = (sessionId: string, relativePath: string, baseFile: string, signal: AbortSignal) => Promise<RemoteResultLike<RelatedFile>>
+export type ReadRelated = (sessionId: string, relativePath: string, baseFile: string, signal: AbortSignal, hostId?: string) => Promise<RemoteResultLike<RelatedFile>>
 
-/** Session and path named by a session-scoped file address. */
+/** Session, execution host and path named by a session-scoped file address. */
 export interface SessionFile {
   readonly sessionId: string
+  /** Execution host that holds the file; absent for this machine. */
+  readonly hostId?: string
   readonly path: string
 }
 
 /**
- * The Session and path one `dsh-resource://file/session/…` address names.
+ * The Session, execution host and path one `dsh-resource://file/session/…` address names.
  * @param address - tab resource address.
  * @returns the parts; other addresses throw.
  */
 export function sessionFileOf(address: string): SessionFile {
   const parsed = parseFileAddress(address)
   if (parsed?.scope !== 'session') throw new Error(`dsh-html: not a session file address "${address}"`)
-  return { sessionId: parsed.sessionId, path: parsed.path }
+  return { sessionId: parsed.sessionId, path: parsed.path, ...(parsed.hostId === undefined ? {} : { hostId: parsed.hostId }) }
 }
 
 /**

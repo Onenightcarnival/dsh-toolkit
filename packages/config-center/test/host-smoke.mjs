@@ -178,7 +178,7 @@ try {
   const settings = await ok('GET', '/api/dsh-config-center/settings')
   assert.deepEqual(settings.groups, [
     { entryId: 'goal', available: true, options: [{ key: 'goalMaxRounds', type: 'posInt', def: 256 }] },
-    { entryId: 'compaction-basic', available: true, options: [{ key: 'compactionEnabled', type: 'bool', def: false }, { key: 'compactionThreshold', type: 'ratio', def: 0.8 }] },
+    { entryId: 'compaction-basic', available: true, options: [{ key: 'compactionEnabled', type: 'bool', def: false }, { key: 'compactionThreshold', type: 'ratio', def: 0.9 }] },
   ])
   const written = await ok('POST', '/api/dsh-config-center/settings', { values: { goalMaxRounds: 64, compactionEnabled: true, compactionThreshold: 0.7 } })
   assert.equal(written.application, 'applied')

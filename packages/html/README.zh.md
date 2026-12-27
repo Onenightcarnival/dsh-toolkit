@@ -69,6 +69,8 @@ Source:
 | 本地图片 `<img src>` | 以 `data:` URL 内联 | 以 `data:` URL 内联 |
 | 链接 `href`、`<iframe>`、`<object>`、`<embed>` | 移除 | 保留 |
 
+执行主机上的文件及其本地依赖从该主机读取；这类文件只预览与引用，不写回。
+
 本地依赖按源文件所在目录的相对路径读取，并订阅其变化。仅处理标记中直接声明的经典脚本（`.js`）、样式表（`.css`）与图片（png、jpg、gif、webp、avif、svg、ico、bmp）；ES module、CSS 中的 `url()` / `@import`、运行时 `fetch` 与 `<base href>` 文档的依赖不处理。上限：64 个依赖、单个 4 MiB、合计 32 MiB；脚本或样式表读取失败时整份预览失败，图片读取失败时跳过该图片。
 
 ## 源码对应

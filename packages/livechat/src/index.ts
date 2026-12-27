@@ -133,7 +133,8 @@ interface Services {
     set(ref: string, value: string): Promise<void>
   } | undefined
   get(name: 'jobs'): {
-    list(caller?: string): ReadonlyArray<{ readonly id: string; readonly owner?: string; readonly status: string }>
+    /** Every job the caller owns; a foreground shell call is listed with `attached`. */
+    list(caller?: string): ReadonlyArray<{ readonly id: string; readonly owner?: string; readonly status: string; readonly attached?: boolean }>
     kill(id: string, caller?: string, reason?: string): unknown
   } | undefined
 }
@@ -236,7 +237,7 @@ function applyImpl(ctx: Context, config?: Config): void {
   }
   /** Background jobs the session owns that have not settled. */
   const liveJobs = (sessionId: string): Array<{ readonly id: string; readonly status: string }> => (services.get('jobs')?.list(sessionId) ?? [])
-    .filter(job => job.owner === sessionId && (job.status === 'running' || job.status === 'stopping'))
+    .filter(job => job.owner === sessionId && job.attached !== true && (job.status === 'running' || job.status === 'stopping'))
   const work = new WorkTracker({
     read: async (sessionId) => {
       const state = await requireController().state({ sessionId }, new AbortController().signal)

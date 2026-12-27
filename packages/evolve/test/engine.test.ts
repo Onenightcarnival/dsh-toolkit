@@ -14,7 +14,7 @@ const skill = (id: string, body: string, description = 'Check invoices against t
   new Map([['SKILL.md', utf8(`---\nname: ${id}\ndescription: ${description}\n---\n\n${body}\n`)]])
 function plugin(id: string, version: string, extra: Record<string, unknown> = {}, source = 'export function apply() {}\n'): Files {
   const manifest = {
-    name: `@dsh-evolve/${id}`, version, type: 'module', engines: { dsh: '>=0.3.0-rc.1' },
+    name: `@dsh-evolve/${id}`, version, type: 'module', engines: { dsh: '>=0.4.0-rc.1' },
     dsh: { bundle: { patch: './cordis.patch.yml' } }, ...extra,
   }
   return new Map([
@@ -302,7 +302,7 @@ test('a package the host installed is taken under management under its own name 
   const { evolve, host } = await fixture(t)
   const name = '@dsh-local/view-abc'
   const page = (version: string, body = 'export function apply() {}\n'): Files => new Map([
-    ['package.json', utf8(JSON.stringify({ name, version, type: 'module', engines: { dsh: '^0.3.0-rc.1' }, dsh: { bundle: { patch: './cordis.patch.yml' } } }))],
+    ['package.json', utf8(JSON.stringify({ name, version, type: 'module', engines: { dsh: '^0.4.0-rc.1' }, dsh: { bundle: { patch: './cordis.patch.yml' } } }))],
     ['cordis.patch.yml', utf8(`- insert:\n    - id: '${name}:page'\n      name: '${name}'\n`)],
     ['index.js', utf8(body)],
   ])

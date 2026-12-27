@@ -102,7 +102,7 @@ describe('dsh 0.2.0 Remote Host adapter', () => {
     } })
     await api.call(call('session.history', { sessionId: 'session-1', beforeSeq: 5 }))
     expect(invoke).toHaveBeenCalledWith(expect.objectContaining({
-      namespace: 'session', method: 'page',
+      namespace: 'session', method: 'events',
       args: { request: { address: { kind: 'session', sessionId: 'session-1' }, throughSeq: 8, beforeSeq: 5 } },
     }))
     abort.abort()
@@ -303,7 +303,7 @@ describe('dsh 0.2.0 Remote Host adapter', () => {
   it('pages older history with a Host-legal throughSeq, never MAX_SAFE_INTEGER', async () => {
     const { api, invoke, open } = harness({
       invoke: async ({ namespace, method, args }) => {
-        if (`${namespace}/${method}` !== 'session/page') throw new Error(`${namespace}/${method}`)
+        if (`${namespace}/${method}` !== 'session/events') throw new Error(`${namespace}/${method}`)
         expect(args).toEqual({
           request: {
             address: { kind: 'session', sessionId: 'session-1' },
@@ -349,10 +349,10 @@ describe('dsh 0.2.0 Remote Host adapter', () => {
     expect(pageArgs.request.throughSeq).not.toBe(Number.MAX_SAFE_INTEGER)
   })
 
-  it('fails closed when session/page returns a malformed history page', async () => {
+  it('fails closed when session/events returns a malformed history page', async () => {
     const { api } = harness({
       invoke: async ({ namespace, method }) => {
-        if (`${namespace}/${method}` !== 'session/page') throw new Error(`${namespace}/${method}`)
+        if (`${namespace}/${method}` !== 'session/events') throw new Error(`${namespace}/${method}`)
         return { records: 'not-an-array' }
       },
       open: async (endpoint) => {
@@ -374,16 +374,16 @@ describe('dsh 0.2.0 Remote Host adapter', () => {
       ok: false,
       error: {
         code: 'internal',
-        message: 'session/page returned an invalid history page',
+        message: 'session/events returned an invalid history page',
         details: {},
       },
     })
   })
 
-  it('fails closed when session/page records omit a usable event envelope', async () => {
+  it('fails closed when session/events records omit a usable event envelope', async () => {
     const { api } = harness({
       invoke: async ({ namespace, method }) => {
-        if (`${namespace}/${method}` !== 'session/page') throw new Error(`${namespace}/${method}`)
+        if (`${namespace}/${method}` !== 'session/events') throw new Error(`${namespace}/${method}`)
         return {
           records: [
             { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: {} } },

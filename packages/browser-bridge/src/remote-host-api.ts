@@ -71,7 +71,7 @@ interface InvokeTarget {
 }
 
 interface SessionSnapshot {
-  /** Inclusive Host log tip from session/follow; required for later session/page calls. */
+  /** Inclusive Host log tip from session/follow; required for later session/events calls. */
   readonly cursor: number
   readonly records: readonly unknown[]
   readonly hasMore: boolean
@@ -96,7 +96,7 @@ export function createRemoteHostApi(
 class RemoteHostApi implements BrowserHostApi {
   private readonly fetchHandler: ReturnType<HostConnectionLike['createSharedFetchHandler']>
   private readonly extensionSessions = new ExtensionSessionRegistry()
-  /** Last known session/follow tip per Session; drives session/page throughSeq. */
+  /** Last known session/follow tip per Session; drives session/events throughSeq. */
   private readonly historyCursors = new Map<string, number>()
   private activeEvents: EventGeneration | undefined
   /** Owner Peer behind every bridge stream; it answers forwarded user questions. */
@@ -186,7 +186,7 @@ class RemoteHostApi implements BrowserHostApi {
         const throughSeq = await this.historyThroughSeq(sessionId, call.signal)
         const page = await this.gateway.invoke({
           namespace: 'session',
-          method: 'page',
+          method: 'events',
           args: {
             request: {
               address: { kind: 'session', sessionId },
@@ -212,7 +212,7 @@ class RemoteHostApi implements BrowserHostApi {
   }
 
   /**
-   * Resolve a Host-legal throughSeq for older history pages; session/page
+   * Resolve a Host-legal throughSeq for older history pages; session/events
    * rejects tips past the log cursor.
    */
   private async historyThroughSeq(sessionId: string, signal: AbortSignal): Promise<number> {
@@ -757,7 +757,7 @@ function historyValue(snapshot: SessionSnapshot): Record<string, unknown> {
 
 function historyPageValue(page: unknown): Record<string, unknown> {
   if (!isRecord(page) || !Array.isArray(page.records) || typeof page.hasMore !== 'boolean') {
-    throw new TypeError('session/page returned an invalid history page')
+    throw new TypeError('session/events returned an invalid history page')
   }
   return historyValue({
     cursor: -1,

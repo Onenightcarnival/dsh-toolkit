@@ -15,10 +15,10 @@ for (const entry of readdirSync(new URL('packages/', root), { withFileTypes: tru
   if (!entry.isDirectory() || !existsSync(file)) continue
   const plugin = JSON.parse(readFileSync(file, 'utf8'))
   assert.equal(plugin.engines.dsh, manifest.engines.dsh, plugin.name)
-  for (const runtime of [version, '0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.99']) {
+  for (const runtime of [version, '0.4.0-rc.1', '0.4.0', '0.4.1-rc.1', '0.4.99']) {
     assert.equal(evaluatePluginCompatibility(plugin, {}, runtime), undefined, `${plugin.name}: ${runtime}`)
   }
-  for (const runtime of ['0.2.9', '0.3.0-alpha.1', '0.4.0-rc.1', '0.4.0']) {
+  for (const runtime of ['0.3.0-rc.5', '0.3.99', '0.4.0-alpha.3', '0.5.0-rc.1', '0.5.0']) {
     assert.ok(evaluatePluginCompatibility(plugin, {}, runtime), `${plugin.name}: ${runtime}`)
   }
 }

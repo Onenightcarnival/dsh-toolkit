@@ -560,12 +560,19 @@ export function HtmlEditorBody(props: HtmlEditorBodyProps): ReactNode {
   const { content, resourceAddress, addResource, setResources, sessionId, useTabInfo, useResource, useInteractivePreview, t, tabStore } = props
   const { tab } = useTabInfo()
   const scriptsDefault = useInteractivePreview(enabled => enabled)
-  const absolutePath = useResource(resourceAddress).value?.absolutePath
-  const services = useMemo<HtmlEditorInjected>(
-    () => ({ tabStore, readRelated: props.readRelated, quote: props.quote, edit: props.edit, upload: props.upload }),
-    [tabStore, props.readRelated, props.quote, props.edit, props.upload],
-  )
   const file = useMemo(() => sessionFileOf(resourceAddress), [resourceAddress])
+  // The edit route writes files of this machine: a file on an execution host is read there and not edited.
+  const resolvedPath = useResource(resourceAddress).value?.absolutePath
+  const absolutePath = file.hostId === undefined ? resolvedPath : undefined
+  const readFrom = props.readRelated
+  const readRelated = useCallback<HtmlEditorInjected['readRelated']>(
+    (session, relativePath, baseFile, signal) => readFrom(session, relativePath, baseFile, signal, file.hostId),
+    [readFrom, file.hostId],
+  )
+  const services = useMemo<HtmlEditorInjected>(
+    () => ({ tabStore, readRelated, quote: props.quote, edit: props.edit, upload: props.upload }),
+    [tabStore, readRelated, props.quote, props.edit, props.upload],
+  )
 
   useEffect(() => {
     const signal = tab.signal
@@ -584,10 +591,10 @@ export function HtmlEditorBody(props: HtmlEditorBodyProps): ReactNode {
       return undefined
     }
   }, [data])
-  const onDependency = useCallback((path: string): void => { addResource(sessionFileAddress(file.sessionId, path)) }, [addResource, file.sessionId])
+  const onDependency = useCallback((path: string): void => { addResource(sessionFileAddress(file.sessionId, path, file.hostId)) }, [addResource, file.sessionId, file.hostId])
   const onDependencies = useCallback((paths: readonly string[]): void => {
-    setResources(paths.map(path => sessionFileAddress(file.sessionId, path)))
-  }, [setResources, file.sessionId])
+    setResources(paths.map(path => sessionFileAddress(file.sessionId, path, file.hostId)))
+  }, [setResources, file.sessionId, file.hostId])
 
   if (content.kind !== 'bytes') return null
   return (

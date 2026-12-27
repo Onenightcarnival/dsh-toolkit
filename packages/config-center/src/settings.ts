@@ -25,7 +25,7 @@ export const SETTING_GROUPS = ['goal', 'compaction-basic'] as const
 export const SETTINGS: readonly SettingOption[] = [
   { key: 'goalMaxRounds', entryId: 'goal', configKey: 'defaultMaxGoalRounds', type: 'posInt', def: 256 },
   { key: 'compactionEnabled', entryId: 'compaction-basic', kind: 'enable', type: 'bool', def: false },
-  { key: 'compactionThreshold', entryId: 'compaction-basic', configKey: 'thresholdRatio', type: 'ratio', def: 0.8 },
+  { key: 'compactionThreshold', entryId: 'compaction-basic', configKey: 'thresholdRatio', type: 'ratio', def: 0.9 },
 ]
 
 export type SettingValues = Record<string, SettingValue | null>
